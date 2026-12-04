@@ -1,0 +1,17 @@
+[
+  {"tenant": "ex_kestrel", "company": "Example: Kestrel Partners", "kind": "broker",
+   "order": {"side": "Bid", "sku": "B300", "nodes": 64, "region": "Europe", "term_months": 24, "price_min": 4.9, "price_max": 5.25,
+             "commitment": "Signed term sheet", "principal": "Example end client", "rfs_from": "2027-03", "rfs_to": "2027-05",
+             "interconnect": "IB NDR", "specs": "2 TB RAM, 30 TB NVMe, Tier III"}},
+  {"tenant": "ex_larkspur", "company": "Example: Larkspur Cloud", "kind": "supplier",
+   "order": {"side": "Offer", "sku": "H200", "nodes": 32, "region": "North America", "term_months": 12, "price_min": 2.9, "price_max": 3.2,
+             "commitment": "Written mandate / LOI", "principal": "Example operator", "rfs_from": "2027-01", "interconnect": "RoCE 400G",
+             "specs": "1.5 TB RAM, 15 TB NVMe"}},
+  {"tenant": "ex_orion", "company": "Example: Orion Media Group", "kind": "customer",
+   "order": {"side": "Bid", "sku": "GB300 NVL72", "nodes": 2, "region": "Europe", "term_months": 36, "price": 7.0}},
+  {"tenant": "ex_fjord", "company": "Example: Fjord Data Centers", "kind": "supplier",
+   "order": {"side": "Offer", "sku": "B300", "nodes": 64, "region": "Europe", "term_months": 24, "price_min": 4.8, "price_max": 5.0,
+             "interconnect": "IB NDR", "specs": "HGX B300, 2 TB RAM, 30 TB NVMe", "rfs_from": "2027-02"}},
+  {"tenant": "ex_quanta", "company": "Example: Quanta Robotics", "kind": "customer",
+   "order": {"side": "Bid", "sku": "H200", "nodes": 16, "region": "US", "term_months": 12, "price": 3.1}}
+]

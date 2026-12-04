@@ -1,0 +1,6 @@
+Brokerage OS
+Copyright 2026 Swiss Compute Desk GmbH and contributors
+
+This product includes Chart.js (MIT License, Copyright Chart.js Contributors), vendored as app/chart.min.js.
+
+The app embeds the Geist and Geist Mono fonts (SIL Open Font License 1.1, Copyright Vercel).

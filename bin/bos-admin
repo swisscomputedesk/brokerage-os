@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""bos-admin: the operator's controls for a Brokerage OS network.
+
+  bos-admin invite [--note "Acme"] [--uses 1] [--days 14]   sign-up link (the sign-up still waits for approval)
+  bos-admin list                                            companies, status, members
+  bos-admin approve <slug>        approve a company (nothing is stored for it)
+  bos-admin suspend <slug>        pause access to the Counter
+  bos-admin resume <slug>         same as approve
+  bos-admin members <slug>
+  bos-admin add-member <slug> <email> | remove-member <slug> <email>
+  bos-admin floor                 who synced what to the Counter
+  bos-admin floor-key <slug>      issue a Counter key for a member's Deal Desk (shown once)
+  bos-admin hide <order-id> | unhide <order-id>             keep one of the host's orders off the Counter
+  bos-admin share-book on|off                               show the host book to members at all
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import registry as R  # noqa: E402
+import floor as X  # noqa: E402
+
+import os
+PUBLIC = os.environ.get("BOS_PUBLIC_URL", "http://127.0.0.1:8791")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="bos-admin", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("invite"); s.add_argument("--note", default=""); s.add_argument("--uses", type=int, default=1)
+    s.add_argument("--days", type=int, default=14)
+    sub.add_parser("list"); sub.add_parser("floor"); sub.add_parser("counter")
+    for c in ("approve", "suspend", "resume", "members", "floor-key"):
+        sub.add_parser(c).add_argument("slug")
+    for c in ("add-member", "remove-member"):
+        s = sub.add_parser(c); s.add_argument("slug"); s.add_argument("email")
+    for c in ("hide", "unhide"):
+        sub.add_parser(c).add_argument("order_id")
+    sub.add_parser("share-book").add_argument("state", choices=["on", "off"])
+    a = ap.parse_args()
+
+    if a.cmd == "invite":
+        code = R.make_invite(a.note, a.uses, a.days)
+        print(f"BROKER_INVITE: {PUBLIC}/b/login?invite={code}  ({a.uses} use{'s' if a.uses != 1 else ''}, "
+              f"{a.days} days{', ' + a.note if a.note else ''})")
+    elif a.cmd == "list":
+        reg = R.load()
+        if not reg["companies"]:
+            print("no companies yet")
+        for slug, c in sorted(reg["companies"].items()):
+            print(f"{slug:22} {c['status']:12} {c['name'][:30]:30} alias {X.alias(slug)}  "
+                  f"members {', '.join(c.get('members', []))}"
+                  + (f"  invited {', '.join(c['invited'])}" if c.get("invited") else "")
+                  + (f"  ERROR {c['error']}" if c.get("error") else ""))
+        live = [k for k, v in reg["invites"].items() if R.invite_valid(k, reg)]
+        print(f"{len(live)} open invite link(s)")
+    elif a.cmd in ("approve", "resume"):
+        c = R.provision(a.slug)
+        print(f"BROKER_ACTIVE: {c['name']} ({a.slug})")
+    elif a.cmd == "suspend":
+        c = R.suspend(a.slug)
+        print(f"BROKER_SUSPENDED: {c['name']} ({a.slug})")
+    elif a.cmd == "members":
+        c = R.load()["companies"][a.slug]
+        print(json.dumps({"admins": c.get("admins"), "members": c.get("members"), "invited": c.get("invited")}, indent=1))
+    elif a.cmd == "add-member":
+        R.add_member(a.slug, a.email, by="operator")
+        print(f"invited {a.email} to {a.slug}: they sign in at {PUBLIC}/b/login")
+    elif a.cmd == "remove-member":
+        R.remove_member(a.slug, a.email, by="operator")
+        print(f"removed {a.email} from {a.slug}")
+    elif a.cmd == "floor-key":
+        print(f"COUNTER_KEY: {R.new_floor_key(a.slug)}  (give it to {a.slug}; shown once)")
+    elif a.cmd in ("floor", "counter"):
+        v = X.view(None, admin=True)
+        scd = [o for o in v["orders"] if o["origin"] == "scd"]
+        brk = [o for o in v["orders"] if o["origin"] == "broker"]
+        print(f"Host book shown to members: {len(scd)} orders ({'on' if v['share_scd_book'] else 'OFF'}), "
+              f"hidden {len(v['hidden_ids'])}")
+        print(f"member orders: {len(brk)} · matches: {len(v['matches'])}")
+        for o in brk[:40]:
+            print(f"  {o['id']}  {o['label'][:22]:22} {o['side']:5} {o['sku'][:14]:14} {o.get('gpus') or '':>6} GPUs  "
+                  f"{(o.get('region') or '')[:18]:18} {o.get('price') or 'open'}  {o['status']}")
+    elif a.cmd in ("hide", "unhide"):
+        X.set_hidden(a.order_id, a.cmd == "hide")
+        print(f"{a.order_id}: {'hidden from' if a.cmd == 'hide' else 'back on'} the Counter")
+    elif a.cmd == "share-book":
+        cfg = X.load_config(); cfg["share_scd_book"] = a.state == "on"; X.save_config(cfg)
+        print(f"Host book on the Counter: {a.state}")
+
+
+if __name__ == "__main__":
+    main()

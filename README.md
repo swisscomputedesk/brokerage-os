@@ -1,0 +1,81 @@
+# Brokerage OS
+
+Two parts. Your **Deal Desk** and **the Counter**. Free, open source, yours.
+
+The Deal Desk is where you work. Order book, deals, CRM, commission, pricing, tasks. You run it
+yourself, on your machine or your server, and connect it to your own mail, chat, meeting notes
+and agents. Nobody else holds it.
+
+The Counter is the shared OTC desk of a network. One order book. When you want a bid or an offer
+seen, you sync it from your desk to the Counter. Members find matches there and align on deals.
+That is the only shared part.
+
+Docs with diagrams, screenshots and setup prompts: **https://www.swisscomputedesk.ch/counter**
+
+## Start
+
+```bash
+git clone https://github.com/swisscomputedesk/brokerage-os
+cd brokerage-os
+python3 scripts/build_app.py
+python3 server/desk_server.py --company "My Desk" --example-data
+# open http://127.0.0.1:8787
+```
+
+Python 3.10 or later. Standard library only. Your desk is a JSON file in `~/brokerage-os-data`
+with revision checks and rolling backups. `--example-data` puts made-up orders on a Counter on
+your own machine so you can see matching work.
+
+## Connect to a Counter
+
+A company admin issues a Counter key on the Counter account page. Then:
+
+```bash
+python3 server/desk_server.py --company "My Desk" --counter https://counter.example.com --key bos_...
+```
+
+Or set `BOS_COUNTER_URL` and `BOS_COUNTER_KEY`. Your desk still runs and stores everything on
+your machine. Only the orders you sync go to the Counter.
+
+## What leaves your desk
+
+Only an order you sync, and only these fields: side, chip, size, region (region level), term,
+RFS, specs, price range, commitment, status. The end party never leaves. The app sends a salted
+fingerprint of it instead, and the salt stays with you, so nobody can work the name out by
+guessing. Your notes and the exact location stay with you too. `server/desk_server.py`
+(`SHARED`) drops any other field before it sends, and `RemoteFloor` is the only code that calls
+the Counter.
+
+On the Counter the order is stored encrypted (AES-256-GCM) and you show up as an alias.
+
+## What is in here
+
+| Path | What |
+|---|---|
+| `app/parts/` | The Deal Desk app (`head.html`, `app.js`, `matching.js`, `brokeros.js`), built into `app/index.html` |
+| `server/desk_server.py` | Your Deal Desk: serves the app, keeps state on your machine, talks to a Counter if you give it one |
+| `server/floor.py` | The Counter: sanitiser, firm or indicative, aliases, encryption at rest, matcher |
+| `server/portal.py` | For operators: Google sign-in, approval, team, Counter keys, the Counter API. Never holds a desk |
+| `server/registry.py` | For operators: members, invites, approval, Counter key hashes |
+| `bin/bos-admin` | Operator CLI |
+| `agents/` | Claude Code agent templates: intake, meeting sync, outreach drafts, contract review, desk analyst |
+| `deploy/` | Caddy config, systemd unit, env example, backup script |
+| `docs/` | Setup, desk API, network rules, knowledge base |
+| `examples/` | Made-up orders and a sample CRM file |
+
+## Firm and indicative
+
+An order is indicative until seven things are on file: a written commitment (mandate or LOI,
+signed term sheet, or deposit), the end party, nodes, RFS window, price range, tech specs and
+term. Then it is firm. The code checks this itself (`server/floor.py`, `CRITERIA`).
+
+## Matching
+
+Same chip family, compatible regions, then price. Cross when the bid's top reaches the offer's
+bottom. Near when the gap is within 12 percent. Open when one side has no price. Firm against
+firm ranks first.
+
+## License
+
+Apache License 2.0. See `LICENSE` and `NOTICE`. No customer data in here. Everything in
+`examples/` and the in-app example data is made up and marked as such.

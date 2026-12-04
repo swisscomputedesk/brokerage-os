@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+app/index.html
+app/seed.json
+app/sw.js

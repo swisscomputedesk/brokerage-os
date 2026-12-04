@@ -1,0 +1,12 @@
+# A Brokerage OS Counter behind Caddy (automatic TLS). Replace counter.example.com with your domain.
+counter.example.com {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+	}
+	# Everything goes through the portal: sign-in, approval, the Counter account page and the Counter API. No desk is served here.
+	reverse_proxy 127.0.0.1:8791
+}
