@@ -7,6 +7,10 @@ counter.example.com {
 		Referrer-Policy same-origin
 		X-Frame-Options DENY
 	}
-	# Everything goes through the portal: sign-in, approval, the Counter account page and the Counter API. No desk is served here.
+	# Optional: your desk's public MCP server (server/desk_mcp.py --public --http --port 8788) at /desk/mcp
+	# handle_path /desk/* {
+	# 	reverse_proxy 127.0.0.1:8788
+	# }
+	# Everything goes through the portal (the Counter MCP for members is at /mcp): sign-in, approval, the Counter account page and the Counter API. No desk is served here.
 	reverse_proxy 127.0.0.1:8791
 }

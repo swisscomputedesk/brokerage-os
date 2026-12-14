@@ -39,6 +39,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import registry as R  # noqa: E402
 import floor as X  # noqa: E402
+import counter_mcp as CM  # noqa: E402
+from mcp_rpc import CORS as MCP_CORS  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 APP = REPO / "app"
@@ -271,8 +273,8 @@ def account_page(email: str, slug: str, comp: dict) -> str:
     body = f"""<div class=eyebrow>Counter · {html.escape(comp['name'])}</div><h1>Your Counter account</h1>
 <p>On the Counter you show up as <b>{html.escape(X.alias(slug))}</b>. Nobody sees your company name, your clients or your desk.</p>
 <h2>The Counter right now</h2>{glance}
-<p style="font-size:14px">You see it and trade on it from your own Deal Desk.</p>
-<h2>Connect your Deal Desk</h2>
+{ORDERS_BLOCK}
+<h2>Connect your Deal Desk (optional)</h2>
 <p style="font-size:14px">Your desk runs on your machine or your server, next to your own mail, chat, notes and agents.
 We never see it. Only a bid or an offer you sync comes here.</p>
 <ol class=steps><li>Get the code{_code("git clone " + REPO_URL + chr(10) + "cd brokerage-os && python3 scripts/build_app.py")}</li>
@@ -298,7 +300,127 @@ pre.code{white-space:pre-wrap;word-break:break-all;background:var(--soft,#f4f4f2
 ol.steps{padding-left:20px;margin:6px 0}ol.steps li{margin:10px 0;font-size:14.5px}
 .kpis{display:flex;gap:10px;margin:6px 0}.kpis div{flex:1;border:1px solid var(--border);border-radius:8px;padding:10px 12px}
 .kpis b{display:block;font-size:22px;font-weight:600}.kpis span{font-size:12px;color:var(--faint)}</style>"""
-    return page("Counter · Account", body, 620, head)
+    head += ORDERS_CSS
+    return page("Counter · Account", body.replace("{ORDERS_BLOCK}", ORDERS_BLOCK), 860, head)
+
+
+# ---- Your orders: post, edit and withdraw bids and offers in the browser (2026-12-14) -------
+# Same API a member's own Deal Desk uses (/api/floor/order, signed-in cookie). The end party is never
+# asked for here. A new or changed offer waits for the host desk's review before other members see it.
+ORDERS_CSS = """<style>
+.otab{width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0}.otab th,.otab td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+.otab th{font-size:12px;color:var(--faint);font-weight:500}.tag{display:inline-block;font-size:11.5px;padding:2px 7px;border-radius:10px;border:1px solid var(--border)}
+.tag.pend{background:#FFF6E0;border-color:#E9CF8A}.tag.rej{background:#FBE9E9;border-color:#E2A9A9}.tag.ok{background:#E9F2F7;border-color:#A9C3D3}
+.ogrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 12px;margin:10px 0}.ogrid label{font-size:12px;color:var(--faint);display:block;margin:0 0 3px}
+.ogrid input,.ogrid select,.ogrid textarea{width:100%;box-sizing:border-box}.ogrid .w2{grid-column:span 2}.ogrid .w4{grid-column:span 4}
+#oform{display:none;border:1px solid var(--border);border-radius:8px;padding:14px;margin:10px 0}
+.linkbtn{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;padding:0;margin-right:10px}
+</style>"""
+
+ORDERS_BLOCK = """<h2>Your orders</h2>
+<p style="font-size:14px">Post what you are looking for (a bid) or what you have (an offer), keep it current and withdraw it when it is gone.
+Other members see your orders under your alias, region level only. Offers are checked by the desk before other members see them.</p>
+<div><button class=btn id=newbid style="margin:0 8px 0 0">New bid</button><button class="btn sec" id=newoffer style="margin:0">New offer</button></div>
+<div id=oform>
+ <div style="font-weight:600;margin-bottom:4px" id=otitle>New bid</div>
+ <div class=ogrid>
+  <div><label>Side</label><select id=o_side><option>Bid</option><option>Offer</option></select></div>
+  <div><label>GPU / chip *</label><input id=o_sku placeholder="B300, GB300 NVL72, H200"></div>
+  <div><label>Form factor</label><input id=o_form_factor placeholder="HGX, NVL72 rack"></div>
+  <div><label>Interconnect</label><input id=o_interconnect placeholder="InfiniBand 3.2T, RoCE"></div>
+  <div><label>Nodes</label><input id=o_nodes type=number min=0></div>
+  <div><label>GPUs</label><input id=o_gpus type=number min=0></div>
+  <div><label>Region</label><select id=o_region><option value="">-</option><option>North America</option><option>Europe</option><option>APAC</option><option>Middle East</option><option>LatAm</option><option>Global</option></select></div>
+  <div><label>Term (months)</label><input id=o_term_months type=number min=0></div>
+  <div><label>Ready from (RFS)</label><input id=o_rfs_from placeholder="2027-02 or Feb 2027"></div>
+  <div><label>Ready by (latest)</label><input id=o_rfs_to></div>
+  <div><label>Price min $/GPU-hr</label><input id=o_price_min type=number step=0.01 min=0></div>
+  <div><label>Price max $/GPU-hr</label><input id=o_price_max type=number step=0.01 min=0></div>
+  <div class=w2><label>Commitment</label><select id=o_commitment><option value="">-</option><option>Verbal interest</option><option>Written mandate / LOI</option><option>Signed term sheet</option><option>Deposit or prepayment</option></select></div>
+  <div><label>Valid until</label><input id=o_valid_until type=date></div>
+  <div><label>Status</label><select id=o_status><option>Active</option><option>Indicative</option><option>Filled</option><option>Withdrawn</option></select></div>
+  <div class=w4><label>Specs (memory, storage, CPU, network, prepayment, anything a buyer or seller needs)</label><textarea id=o_specs rows=2 maxlength=400></textarea></div>
+ </div>
+ <p style="font-size:12.5px;color:var(--faint);margin:0 0 10px">No company names, sites or contacts here: region level only. The desk takes it from there.</p>
+ <button class=btn id=osave style="margin:0 8px 0 0">Save</button><button class="btn sec" id=ocancel style="margin:0">Cancel</button>
+ <div class=msg id=omsg></div>
+</div>
+<table class=otab id=otab><tr><th>Side</th><th>GPU</th><th>Size</th><th>Region</th><th>Term</th><th>RFS</th><th>$/GPU-hr</th><th>Status</th><th></th></tr></table>
+<h2>Your matches</h2>
+<p style="font-size:14px">Orders on the Counter that fit one of yours. The desk sees the same match and gets in touch.</p>
+<table class=otab id=mtab><tr><th>Yours</th><th>Fits</th><th>Kind</th><th>Spread</th><th>Term fit</th></tr></table>
+<script>
+(function(){
+var F=['side','sku','form_factor','interconnect','nodes','gpus','region','term_months','rfs_from','rfs_to','price_min','price_max','commitment','valid_until','status','specs'];
+var ORD=[],EDIT=null;
+function $(i){return document.getElementById(i);}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function price(o){if(o.price_min&&o.price_max&&o.price_min!==o.price_max)return o.price_min+'-'+o.price_max;return o.price||o.price_min||o.price_max||'open';}
+function size(o){return [o.nodes?o.nodes+' nodes':'',o.gpus?o.gpus+' GPUs':''].filter(Boolean).join(' / ')||'-';}
+function tag(o){if(o.side==='Offer'&&o.review==='pending')return '<span class="tag pend">Desk check</span>';
+ if(o.side==='Offer'&&o.review==='rejected')return '<span class="tag rej" title="'+esc(o.review_note)+'">Not shown'+(o.review_note?': '+esc(o.review_note):'')+'</span>';
+ return '<span class="tag ok">'+esc(o.status)+'</span>';}
+function open(o,side){EDIT=o?o.id:null;$('oform').style.display='block';$('omsg').textContent='';
+ $('otitle').textContent=o?'Edit order':(side==='Offer'?'New offer':'New bid');
+ F.forEach(function(k){var e=$('o_'+k);if(!e)return;e.value=o?(o[k]==null?'':o[k]):(k==='side'?side:(k==='status'?'Active':''));});
+ $('o_side').disabled=!!o;$('oform').scrollIntoView({behavior:'smooth',block:'center'});}
+function load(){fetch('/api/floor',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+ ORD=(d.orders||[]);var mine=ORD.filter(function(o){return o.mine;});
+ var t=$('otab');t.querySelectorAll('tr.r').forEach(function(r){r.remove();});
+ if(!mine.length){var r=t.insertRow();r.className='r';r.innerHTML='<td colspan=9 style="color:var(--faint)">No orders yet.</td>';}
+ mine.forEach(function(o){var r=t.insertRow();r.className='r';
+  r.innerHTML='<td>'+esc(o.side)+'</td><td>'+esc(o.sku)+(o.form_factor?' '+esc(o.form_factor):'')+'</td><td>'+esc(size(o))+'</td><td>'+esc(o.region||'-')+
+  '</td><td>'+(o.term_months?esc(o.term_months)+'m':'-')+'</td><td>'+esc(o.rfs_from||o.start||'-')+'</td><td>'+esc(price(o))+'</td><td>'+tag(o)+
+  '</td><td><button class=linkbtn data-e="'+esc(o.id)+'">Edit</button>'+(['Filled','Withdrawn'].indexOf(o.status)<0?'<button class=linkbtn data-w="'+esc(o.id)+'">Withdraw</button>':'')+'</td>';});
+ t.querySelectorAll('[data-e]').forEach(function(b){b.onclick=function(){open(ORD.find(function(o){return o.id===b.dataset.e;}));};});
+ t.querySelectorAll('[data-w]').forEach(function(b){b.onclick=function(){post({id:b.dataset.w,status:'Withdrawn'});};});
+ var by={};ORD.forEach(function(o){by[o.id]=o;});var m=$('mtab');m.querySelectorAll('tr.r').forEach(function(r){r.remove();});
+ var ms=(d.matches||[]);if(!ms.length){var r=m.insertRow();r.className='r';r.innerHTML='<td colspan=5 style="color:var(--faint)">No matches yet.</td>';}
+ ms.forEach(function(x){var mine=by[x.bid]&&by[x.bid].mine?by[x.bid]:by[x.offer],other=mine===by[x.bid]?by[x.offer]:by[x.bid];if(!mine||!other)return;
+  var r=m.insertRow();r.className='r';r.innerHTML='<td>'+esc(mine.side+' '+mine.sku+' '+size(mine))+'</td><td>'+esc(other.label+': '+other.side+' '+other.sku+' '+size(other)+' '+(other.region||''))+
+  '</td><td>'+esc(x.kind)+'</td><td>'+(x.spread==null?'-':esc(x.spread))+'</td><td>'+(x.term_ok?'yes':'check')+'</td>';});
+});}
+function post(b){return fetch('/api/floor/order',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})
+ .then(function(r){return r.json();}).then(function(d){if(!d.ok){$('omsg').textContent=d.error||'Failed';return false;}
+ $('oform').style.display='none';load();return true;});}
+$('newbid').onclick=function(){open(null,'Bid');};$('newoffer').onclick=function(){open(null,'Offer');};
+$('ocancel').onclick=function(){$('oform').style.display='none';};
+$('osave').onclick=function(){var b={};F.forEach(function(k){var e=$('o_'+k);if(e&&e.value!=='')b[k]=e.value;});
+ if(!b.sku){$('omsg').textContent='GPU / chip is required.';return;}if(EDIT)b.id=EDIT;post(b);};
+load();
+})();
+</script>"""
+
+
+def counter_write(email, slug, comp, b) -> tuple[int, dict]:
+    """Add, change or withdraw one member order. The browser (/api/floor/order), a member's Deal Desk
+    and the Counter MCP all come through here, so every path gets the same checks and notices."""
+    try:
+        if b.get("delete") and b.get("id"):
+            X.delete_order(slug, str(b["id"]))
+            return 200, {"ok": True}
+        if b.get("id"):
+            row = X.update_order(slug, str(b["id"]), b)
+            if row.get("review") == "pending" and row.get("side") == "Offer":
+                R.notify(f"📈 Brokerage OS: {comp['name']} changed an Offer ({row['sku']}); it waits for your check: "
+                         f"broker-portal review approve {row['id']} | reject {row['id']} \"why\"")
+            return 200, {"ok": True, "order": row}
+        row = X.add_order(slug, comp["name"], email, b, comp.get("kind") or "broker")
+    except PermissionError as e:
+        return 403, {"ok": False, "error": str(e)}
+    except (ValueError, KeyError) as e:
+        return 400, {"ok": False, "error": str(e)}
+    price = f" @ {row['price']:g} {row['currency']}/GPU-hr" if row.get("price") else ""
+    size = f"{int(row['gpus'])} GPUs " if row.get("gpus") else (f"{int(row['nodes'])} nodes " if row.get("nodes") else "")
+    R.notify(f"📈 Brokerage OS: {comp['name']} posted a {row['side']}: {size}{row['sku']} "
+             f"{row.get('region') or ''} {('%dm' % row['term_months']) if row.get('term_months') else ''}{price}\n"
+             f"Counter (alias {X.alias(slug)})"
+             + (f"\nOffer waits for your check: broker-portal review approve {row['id']} | reject {row['id']} \"why\""
+                if row.get("review") == "pending" else ""))
+    return 200, {"ok": True, "order": row}
+
+
+MCP = CM.build(os.environ.get("HOST_LABEL", "the host"))
 
 
 # ---- HTTP --------------------------------------------------------------------------------------
@@ -362,6 +484,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self): self._route()
     def do_PUT(self): self._route()
     def do_DELETE(self): self._route()
+    def do_OPTIONS(self): self._route()
 
     def _route(self):
         try:
@@ -381,6 +504,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if path == "/b/healthz":
             return self._json(200, {"ok": True})
+        if path == "/mcp":
+            return self._mcp()
         if path in PUBLIC_FILES and self.command in ("GET", "HEAD"):
             return self._static(path)
         if path in ("/b", "/b/", "/brokers", "/b/login"):
@@ -547,23 +672,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _counter_write(self, email, slug, comp):
         try:
             b = self._json_body()
-            if b.get("delete") and b.get("id"):
-                X.delete_order(slug, str(b["id"]))
-                return self._json(200, {"ok": True})
-            if b.get("id"):
-                row = X.update_order(slug, str(b["id"]), b)
-                return self._json(200, {"ok": True, "order": row})
-            row = X.add_order(slug, comp["name"], email, b, comp.get("kind") or "broker")
-        except PermissionError as e:
-            return self._json(403, {"ok": False, "error": str(e)})
         except (ValueError, KeyError) as e:
             return self._json(400, {"ok": False, "error": str(e)})
-        price = f" @ {row['price']:g} {row['currency']}/GPU-hr" if row.get("price") else ""
-        size = f"{int(row['gpus'])} GPUs " if row.get("gpus") else (f"{int(row['nodes'])} nodes " if row.get("nodes") else "")
-        R.notify(f"📈 Brokerage OS: {comp['name']} posted a {row['side']}: {size}{row['sku']} "
-                 f"{row.get('region') or ''} {('%dm' % row['term_months']) if row.get('term_months') else ''}{price}\n"
-                 f"Counter (alias {X.alias(slug)})")
-        return self._json(200, {"ok": True, "order": row})
+        return self._json(*counter_write(email, slug, comp, b))
+
+    def _mcp(self):
+        """POST /mcp: the Counter as an MCP server (Streamable HTTP, stateless). Counter key only."""
+        cors = list(MCP_CORS.items())
+        if self.command == "OPTIONS":
+            self._drain()
+            return self._send(204, b"", "text/plain", cors)
+        if self.command in ("GET", "HEAD"):
+            self._drain()
+            if "text/event-stream" in (self.headers.get("Accept") or ""):
+                return self._send(405, b"", "text/plain", cors + [("Allow", "POST")])
+            return self._json(200, {"name": "counter", "protocol": "MCP (Streamable HTTP)",
+                                    "auth": "Authorization: Bearer <Counter key from /b/account>",
+                                    "add": f"claude mcp add --transport http counter {COUNTER_URL}/mcp "
+                                           "--header \"Authorization: Bearer bos_...\"",
+                                    "tools": list(MCP.tools)}, cors)
+        if self.command != "POST":
+            self._drain()
+            return self._send(405, b"", "text/plain", cors + [("Allow", "POST, GET, OPTIONS")])
+        auth = self.headers.get("Authorization") or ""
+        kslug, kcomp = R.company_by_key(auth[7:].strip()) if auth.startswith("Bearer ") else (None, None)
+        if not kslug or (kcomp or {}).get("status") != "active":
+            self._drain()
+            return self._json(401, {"jsonrpc": "2.0", "id": None,
+                                    "error": {"code": -32001, "message": "Counter key required (Authorization: Bearer bos_…)"}},
+                              cors + [("WWW-Authenticate", 'Bearer realm="counter"')])
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 256 * 1024:
+                raise ValueError
+            raw = self.rfile.read(n)
+        except ValueError:
+            self.close_connection = True
+            return self._json(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "bad body"}}, cors)
+        who = f"key:{kslug}"
+        ctx = {"slug": kslug, "comp": kcomp, "who": who,
+               "write": lambda body: counter_write(who, kslug, kcomp, body)}
+        code, out = MCP.http_reply(raw, ctx)
+        return self._send(code, out, "application/json" if out else "text/plain", cors)
 
     def _static(self, path):
         f = (APP / path.lstrip("/")).resolve()

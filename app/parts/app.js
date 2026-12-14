@@ -544,11 +544,14 @@ function renderStats(){
     ['money','Exp. Commission',money(expComm),commSub],
   ];
   if(BROKER) for(let k=stats.length-1;k>=0;k--) if(/Expected Revenue|Received Revenue/.test(stats[k][1])) stats.splice(k,1);   // SCD's earnings sheet
-  document.getElementById('statsBar').innerHTML = stats.map(([cls,l,v,s])=>
-    `<div class="stat ${cls}"><div class="stat-label">${l}</div><div class="stat-val">${v}</div><div class="stat-sub">${s}</div></div>`).join('');
+  const onBook = (document.querySelector('.pane.active')||{}).id==='pane-book';
+  const tiles = onBook ? shapeTiles() : stats;            // Order Book tab: the five most crowded order shapes instead
+  if(onBook && !tiles.length) tiles.push(['','Order shapes','—','No open order with GPU, nodes and RFS yet','']);
+  document.getElementById('statsBar').innerHTML = tiles.map(([cls,l,v,s,t])=>
+    `<div class="stat ${cls}"${t?` title="${esc(t)}"`:''}><div class="stat-label">${l}</div><div class="stat-val">${v}</div><div class="stat-sub">${s}</div></div>`).join('');
   // tab counts
   const set=(id,n)=>{const e=document.getElementById(id);if(e)e.textContent=n;};
-  set('c-book',o.length+(orderIntakeItems().length?' · '+orderIntakeItems().length+' new':'')); set('c-deals',d.length); set('c-offers',(DATA.offers||[]).length); set('c-contacts',DATA.contacts.length); set('c-finance',DATA.contacts.filter(isFinance).length); set('c-deskaas',DATA.contacts.filter(isDeskaas).length);
+  set('c-book',o.length+(indicativeOrders().length?' · '+indicativeOrders().length+' indicative':'')); set('c-deals',d.length); set('c-offers',(DATA.offers||[]).length); set('c-contacts',DATA.contacts.length); set('c-finance',DATA.contacts.filter(isFinance).length); set('c-deskaas',DATA.contacts.filter(isDeskaas).length);
   set('c-brokers',(DATA.brokers||[]).length);
   set('c-supplier',workingAccounts('supplier').length); set('c-customer',workingAccounts('customer').length);
   set('c-deskaas',DATA.contacts.filter(isDeskaas).length);
@@ -569,9 +572,77 @@ function refocus(id, pos){
 }
 
 /* ---------- Order Book ---------- */
-// Orders flagged intake:true (auto-captured from Slack / Gmail) wait in the Order
-// Book › Intake view and stay out of the book, matching and stats until accepted.
-const bookOrders = () => (DATA.orders||[]).filter(o=>!o.intake);
+// The book = orders with status Active. Active is set by the order book gate alone (scripts/order_book.py):
+// every necessary item answered or waived, a known first quote, a confirmation in the last 14 days.
+// Everything else that is open is Indicative: known, never matched, quoted or published. (Since 2026-12-10;
+// the Intake view and the demand leads list are gone.)
+const bookOrders = () => (DATA.orders||[]).filter(o=>o.status==='Active');
+const indicativeOrders = () => (DATA.orders||[]).filter(o=>o.status==='Indicative');
+const closedOrders = () => (DATA.orders||[]).filter(o=>o.status!=='Active' && o.status!=='Indicative');
+// Order shapes (Order Book tab tiles, Jan 2026-12-14): every open order (Active + Indicative, duplicates once)
+// grouped by side · GPU family · node count · RFS quarter, ranked by how many different parties sit in it,
+// with the other side of the same shape next to it ("9 parties want 32 nodes B300 in Q1 2027 · 5 offer it").
+const SHAPE_FAM = [['GB300','GB300'],['GB200','GB200'],['B300','B300'],['B200','B200'],['H200','H200'],['H100','H100'],
+  ['RUBIN','Vera Rubin'],['5090','RTX 5090'],['RTX PRO','RTX Pro'],['CEREBRAS','Cerebras'],['MI3','AMD MI3xx']];
+const shapeFam = v => { const s=String(v||'').toUpperCase(); const f=SHAPE_FAM.find(([k])=>s.includes(k)); return f?f[1]:''; };
+const SHAPE_MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function shapeQuarter(o){
+  const t = [o.start_date,o.availability].filter(Boolean).join(' ').toLowerCase();
+  if(!t.trim()) return '';
+  const now = new Date(), Y = now.getFullYear(), M = now.getMonth()+1, Qn = Math.floor((M-1)/3)+1;
+  let y, mo, m = t.match(/(20\d\d)-(\d\d)-\d\d/);
+  if(m){ y=+m[1]; mo=+m[2]; }
+  else if((m = t.match(/\bq([1-4])\b\s*(20\d\d)?/))){ const q=+m[1]; return `Q${q} ${m[2]||(q>=Qn?Y:Y+1)}`; }
+  else if(/asap|immediate|\bnow\b|urgent|\brn\b|soon/.test(t)) return 'ASAP';
+  else if((m = t.match(new RegExp('\\b('+SHAPE_MON.join('|')+')[a-z]*\\b\\s*(20\\d\\d)?')))){
+    mo = SHAPE_MON.indexOf(m[1])+1; y = m[2] ? +m[2] : (mo>=M ? Y : Y+1); }
+  else return '';
+  if(y<Y || (y===Y && mo<M)) return 'ASAP';
+  return `Q${Math.floor((mo-1)/3)+1} ${y}`;
+}
+const shapeParty = c => String(c||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9]/g,'');
+function orderShapes(){
+  const g = new Map();
+  for(const o of (DATA.orders||[])){
+    if(!(o.status==='Active'||o.status==='Indicative') || o.dup_of) continue;
+    const fam = shapeFam(o.sku), n = String(o.nodes??'').trim(), q = shapeQuarter(o);
+    if(!fam || !/^\d+$/.test(n) || !q || !(o.side==='Bid'||o.side==='Offer')) continue;
+    const key = [o.side,fam,n,q].join('|');
+    if(!g.has(key)) g.set(key,{side:o.side,fam,nodes:+n,q,parties:new Map(),active:0});
+    const s = g.get(key), p = shapeParty(o.company);
+    if(!s.parties.has(p)) s.parties.set(p, String(o.company||'').replace(/\s*\(.*?\)\s*/g,' ').trim());
+    if(o.status==='Active') s.active++;
+  }
+  const other = s => g.get([s.side==='Bid'?'Offer':'Bid',s.fam,s.nodes,s.q].join('|'));
+  return [...g.values()].map(s=>({...s, n:s.parties.size, opp:(other(s)||{parties:new Map()}).parties.size}))
+    .sort((a,b)=>b.n-a.n || b.opp-a.opp || b.nodes-a.nodes);
+}
+function shapeTiles(){
+  return orderShapes().slice(0,5).map(s=>{
+    const dem = s.side==='Bid';
+    const sub = `${s.n} part${s.n===1?'y':'ies'}${s.active?` (${s.active} in book)`:''} · `+
+      (s.opp ? `${s.opp} ${dem?'offer':'want'} it` : `no ${dem?'supply':'demand'} in this shape`);
+    return [dem?'bid':'offer', `${dem?'Demand':'Supply'} · ${s.q}`, `${s.nodes} nodes ${esc(s.fam)}`, sub,
+      [...s.parties.values()].join(', ')];
+  });
+}
+const FRESH_DAYS = 14;    // order_book.FRESH_DAYS
+const daysAgo = v => { if(!v) return null; const d=Math.floor((Date.now()-new Date(v).getTime())/86400000); return isFinite(d)?d:null; };
+const shortDay = v => { const d=new Date(v); return isFinite(d)?d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):String(v||'').slice(0,10); };
+// first quoted + last confirmed (direct = the party said so itself, indirect = someone else did, or a deal moved)
+function confirmChips(x){
+  const out=[]; const fq=x.first_quoted, ca=x.confirmed_at||x.quoted, how=x.confirmed_how||'';
+  if(fq) out.push(`<span class="chip" title="First quoted ${esc(String(fq).replace('T',' ').slice(0,16))}${x.first_quoted_src?' · '+esc(x.first_quoted_src):''}">first quoted ${esc(shortDay(fq))}</span>`);
+  const d=daysAgo(ca);
+  if(d==null) out.push('<span class="chip" style="background:var(--sun);color:var(--sun-ink)">never confirmed</span>');
+  else {
+    const left=FRESH_DAYS-d, open=x.status==='Active'||x.status==='Indicative';
+    const warn = open && left<=3;
+    const tail = !open ? '' : x.status==='Active' ? (left<=3?` · leaves the book in ${Math.max(left,0)}d`:'') : (left<0?' · too old for the book':'');
+    out.push(`<span class="chip" ${warn||(open&&left<0)?'style="background:var(--sun);color:var(--sun-ink)"':''} title="Last confirmed ${esc(String(ca).replace('T',' ').slice(0,16))}${x.confirmed_src?' · '+esc(x.confirmed_src):''}">confirmed ${d===0?'today':d+'d ago'}${how?' · '+esc(how):''}${tail}</span>`);
+  }
+  return out.join('');
+}
 // "Public" on an Order Book entry: with status Active it is on the Counter and (demand) in the Demand tab of
 // every broker view and supplier sheet. Same rule as is_public() in the Counter server module; nothing else publishes.
 const pubTick = x => x.public===true || x.public==='yes';
@@ -618,6 +689,17 @@ async function loadHistory(root){
   body.innerHTML = rows.length ? rows.slice().reverse().map(histEntryHTML).join('')
     : '<div class="sub">No changes recorded yet (the journal started 2026-12-04; older reasons are in the notes above).</div>';
 }
+// "Active Deal": the order is linked (deal_id) to a deal at Qualification to Negotiation. The order
+// book gate puts every such order in the book (scripts/order_book.py on_deal), so tag and status agree.
+const ACTIVE_DEAL_STAGES = ['Qualification','Supply Match','Terms Alignment','Negotiation'];
+function activeDealOf(x){
+  if(!x.deal_id) return null;
+  return (DATA.deals||[]).find(d=>d.id===x.deal_id && ACTIVE_DEAL_STAGES.includes(d.stage)) || null;
+}
+function activeDealChip(x){
+  const d = activeDealOf(x); if(!d) return '';
+  return `<span class="chip" style="background:var(--ink);color:var(--on-ink);font-weight:600;margin-left:6px;vertical-align:middle" title="${esc(dealName(d))} · ${esc(d.stage)}">Active Deal</span>`;
+}
 function orderCard(x){
   const cls = x.side==='Bid'?'bid':'offer';
   const co = DATA.companies.find(c=>c.company===x.company);
@@ -640,162 +722,60 @@ function orderCard(x){
     priceChips,
     x.region && !x.location_pref && `<span class="chip">${esc((x.region||'').replace('_region',''))}</span>`,
     x.tenancy && `<span class="chip">${esc(x.tenancy)}</span>`,
-    sd!=null && (sd > STALE_DAYS
-      ? `<span class="chip" style="background:var(--sun);color:var(--sun-ink)">stale ${sd}d ⚠</span>`
-      : `<span class="chip">quoted ${sd===0?'today':sd+'d ago'}</span>`),
+    confirmChips(x),
     w && `<span class="chip ${warmClass(w)}">${esc(w)}</span>`].filter(Boolean).join('');
   const req = x.side==='Bid' ? x.hard_req : x.additional_info;
   const reqLabel = x.side==='Bid' ? 'Hard req' : 'Info';
   const code = x.sku_code || skuCode(x);
   return `<div class="card ${cls} ${x.status==='Indicative'?'indicative':''}" data-edit="orders:${esc(x.id)}">
-    <div class="card-top"><span class="card-co">${esc(x.company||'—')}</span>
+    <div class="card-top"><span class="card-co">${esc(x.company||'—')}${activeDealChip(x)}</span>
       <span class="card-price">${x.price?'$'+f2(num(x.price)):'—'}<span style="font-size:9px;color:var(--faint)">/gpu-hr</span></span></div>
     <div class="sku-code" title="Stock-keeping unit — unique per order">${esc(code)}</div>
     <div class="card-meta">${meta}</div>
+    ${x.status==='Indicative'&&x.book_note?`<div class="card-note" style="color:var(--sun-ink)"><b>Not in the book:</b> ${esc(x.book_note)}</div>`:''}
     ${req?`<div class="card-note"><b>${reqLabel}:</b> ${esc(req)}</div>`:''}
     ${x.comment?`<div class="card-note">${esc(x.comment)}</div>`:''}
     ${PORTAL_DEMAND&&x.side==='Bid'?`<div style="margin-top:8px;display:flex;justify-content:flex-end"><button class="btn btn-sm" data-portal="post-rfq" data-id="${esc(x.id)}" title="Post this demand to the portal as an anonymized RFQ for suppliers &amp; brokers">◆ Post RFQ</button></div>`:''}</div>`;
 }
-let BOOK_VIEW = (()=>{ try{ return localStorage.getItem('scd_book_view')||'book'; }catch(e){ return 'book'; } })();
-const OINTAKE_SEL = new Set();
-function orderIntakeItems(){ return (DATA.orders||[]).filter(o=>o.intake); }
+let BOOK_VIEW = (()=>{ try{ const v=localStorage.getItem('scd_book_view'); return ['book','indicative','closed'].includes(v)?v:'book'; }catch(e){ return 'book'; } })();
 function orderSave(x){ recordOp({type:'upsert',collection:'orders',row:x}); pushRecord('orders',x); }
-function orderIntakeAccept(x){
-  x.intake=false; x.intake_done=today(); if(!x.sku_code) x.sku_code=skuCode(x);
-  orderSave(x); syncCrm('orders',x); return true;
-}
-function renderOrderIntake(){
-  const items = orderIntakeItems().sort((a,b)=>String(b.intake_at||b.quoted||'').localeCompare(String(a.intake_at||a.quoted||'')));
-  [...OINTAKE_SEL].forEach(id=>{ if(!items.some(x=>x.id===id)) OINTAKE_SEL.delete(id); });
-  const n = OINTAKE_SEL.size;
-  const chips = x => [x.sku && `<span class="chip sku">${esc(x.sku)}</span>`,
-    x.quantity && `<span class="chip">${esc(x.quantity)} GPU</span>`, x.nodes && `<span class="chip">${esc(x.nodes)} nodes</span>`,
-    x.price && `<span class="chip">${x.currency==='EUR'?'€':'$'}${esc(x.price)}/hr</span>`, x.term_months && `<span class="chip">${esc(x.term_months)}mo</span>`,
-    x.region && `<span class="chip">${esc(x.region)}</span>`, x.availability && `<span class="chip">${esc(x.availability)}</span>`].filter(Boolean).join('');
-  return `
-    <div class="ibar">
-      <label class="ichk"><input type="checkbox" id="oSelAll" ${items.length&&n===items.length?'checked':''}> Select all</label>
-      <span class="isel">${n} selected</span>
-      <button class="btn btn-sm btn-primary" id="oBulkAccept" ${n?'':'disabled'}>Add selected to order book</button>
-      <button class="btn btn-sm" id="oBulkReject" ${n?'':'disabled'}>Reject</button>
-    </div>
-    ${items.length ? items.map(x=>`
-    <div class="irow${OINTAKE_SEL.has(x.id)?' sel':''}">
-      <input type="checkbox" class="ick" data-osel="${esc(x.id)}" ${OINTAKE_SEL.has(x.id)?'checked':''}>
-      <div class="tmain"><div class="ttitle"><span class="pill ${x.side==='Bid'?'qual':'match'}">${x.side==='Bid'?'Ask · Demand':'Offer · Supply'}</span> <b>${esc(x.company||'(unknown company)')}</b>${x.contact?' · '+esc(x.contact):''}</div>
-        <div class="card-meta" style="margin:4px 0">${chips(x)}</div>
-        ${(x.side==='Bid'?x.hard_req:x.additional_info)?`<div class="card-note">${esc(x.side==='Bid'?x.hard_req:x.additional_info)}</div>`:''}
-        ${x.comment?`<div class="card-note">${esc(x.comment)}</div>`:''}
-        <div class="tmeta"><span class="isrc">${esc(x.source||'auto')}</span>${(x.intake_at||x.quoted)?`<span class="tdue none">captured ${esc(String(x.intake_at||x.quoted).slice(0,10))}</span>`:''}</div></div>
-      <div class="ictl">
-        <button class="btn btn-sm btn-primary" data-oacc="${esc(x.id)}">Add to book</button>
-        <button class="btn btn-sm" data-edit="orders:${esc(x.id)}">Edit</button>
-        <button class="tx" data-orej="${esc(x.id)}" title="Reject (→ Archive tab, restorable)">×</button>
-      </div></div>`).join('') : '<div class="tclear-i">Inbox zero. Asks and offers picked up from Slack and Gmail land here first and only enter the order book once you accept them.</div>'}`;
-}
-function bindOrderIntake(){
-  const find = id => (DATA.orders||[]).find(y=>y.id===id);
-  const done = msg => { persist(); renderAll(); if(msg) toast(msg,'ok'); };
-  const q = sel => document.querySelectorAll('#pane-book '+sel);
-  q('[data-osel]').forEach(c=>c.onchange=()=>{ c.checked?OINTAKE_SEL.add(c.dataset.osel):OINTAKE_SEL.delete(c.dataset.osel); renderBook(); });
-  const all=document.getElementById('oSelAll'); if(all) all.onchange=()=>{ OINTAKE_SEL.clear(); if(all.checked) orderIntakeItems().forEach(x=>OINTAKE_SEL.add(x.id)); renderBook(); };
-  q('[data-oacc]').forEach(b=>b.onclick=()=>{ const x=find(b.dataset.oacc); if(x && orderIntakeAccept(x)){ OINTAKE_SEL.delete(x.id); done('Added to order book · '+(x.side==='Bid'?'Demand':'Supply')); } });
-  q('[data-orej]').forEach(b=>b.onclick=()=>{ softDelete('orders',b.dataset.orej); OINTAKE_SEL.delete(b.dataset.orej); done('Rejected · restorable from the Archive tab'); });
-  const ba=document.getElementById('oBulkAccept'); if(ba) ba.onclick=()=>{ let k=0;
-    [...OINTAKE_SEL].map(find).filter(Boolean).forEach(x=>{ if(orderIntakeAccept(x)) k++; }); OINTAKE_SEL.clear(); done(k+' added to order book'); };
-  const br=document.getElementById('oBulkReject'); if(br) br.onclick=()=>{ const k=OINTAKE_SEL.size;
-    [...OINTAKE_SEL].forEach(id=>softDelete('orders',id)); OINTAKE_SEL.clear(); done(k+' rejected · restorable from the Archive tab'); };
-}
-// Demand leads: auto-captured asks that lack RFS, node count or card type
-// (scripts/demand_leads.py). Logged here, never in the book, until qualified.
-const LEAD_LABEL = {rfs:'RFS date', nodes:'node count', sku:'card type'};
-function demandLeadItems(){ return (DATA.demand_leads||[]).filter(l=>l.status==='open'); }
-function leadMissing(l){
-  const blank = v => v==null || ['','?','-','—','tbd','n/a'].includes(String(v).trim().toLowerCase());
-  const m=[];
-  if(blank(l.availability) && blank(l.rfs) && blank(l.start_date)) m.push('rfs');
-  if(blank(l.nodes) && blank(l.quantity)) m.push('nodes');
-  if(blank(l.sku)) m.push('sku');
-  return m;
-}
-function leadPromote(l){
-  const o = {...l}; ['id','missing','captured_at','status','order_id'].forEach(k=>delete o[k]);
-  o.id = l.order_id || ('O-'+Math.random().toString(36).slice(2,8).toUpperCase());
-  o.status='Indicative'; o.sku_code=skuCode(o);
-  DATA.orders=[o,...(DATA.orders||[])]; orderSave(o); syncCrm('orders',o);
-  l.status='promoted'; l.promoted_to=o.id; l.promoted_at=today(); l.missing=[];
-  recordOp({type:'upsert',collection:'demand_leads',row:l});
-  return o;
-}
-function renderDemandLeads(){
-  const items = demandLeadItems().sort((a,b)=>String(b.captured_at||'').localeCompare(String(a.captured_at||'')));
-  const inp = (l,f,ph) => `<input class="lead-in" data-lead="${esc(l.id)}" data-lf="${f}" placeholder="${ph}" style="width:110px">`;
-  return `<div class="sub" style="margin:4px 0 10px">Demand requests logged without RFS, node count or card type. Fill the gaps to move them into the order book.</div>
-    ${items.length ? items.map(l=>{ const m=leadMissing(l); return `
-    <div class="irow">
-      <div class="tmain"><div class="ttitle"><span class="pill qual">Ask · Demand</span> <b>${esc(l.company||'(unknown company)')}</b>${l.contact?' · '+esc(l.contact):''}
-        ${m.map(k=>`<span class="chip" style="background:var(--sun);color:var(--sun-ink)">${LEAD_LABEL[k]} missing</span>`).join(' ')}</div>
-        <div class="card-meta" style="margin:4px 0">${[l.sku&&`<span class="chip sku">${esc(l.sku)}</span>`, l.nodes&&`<span class="chip">${esc(l.nodes)} nodes</span>`,
-          l.quantity&&`<span class="chip">${esc(l.quantity)} GPU</span>`, l.availability&&`<span class="chip">RFS ${esc(l.availability)}</span>`,
-          l.price&&`<span class="chip">$${esc(l.price)}/hr</span>`, l.term_months&&`<span class="chip">${esc(l.term_months)}mo</span>`, l.region&&`<span class="chip">${esc(l.region)}</span>`].filter(Boolean).join('')}</div>
-        ${l.comment?`<div class="card-note">${esc(l.comment)}</div>`:''}
-        <div class="card-meta" style="margin:6px 0">${m.includes('rfs')?inp(l,'availability','RFS e.g. Q1 2027'):''}${m.includes('nodes')?inp(l,'nodes','nodes'):''}${m.includes('sku')?inp(l,'sku','card e.g. B300'):''}</div>
-        <div class="tmeta"><span class="isrc">${esc(l.source||'auto')}</span><span class="tdue none">${esc(l.id)} · captured ${esc(String(l.captured_at||'').slice(0,10))}</span></div></div>
-      <div class="ictl">
-        <button class="btn btn-sm btn-primary" data-lsave="${esc(l.id)}">Save</button>
-        <button class="tx" data-ldrop="${esc(l.id)}" title="Drop lead">×</button>
-      </div></div>`; }).join('') : '<div class="tclear-i">No open demand leads.</div>'}`;
-}
-function bindDemandLeads(){
-  const find = id => (DATA.demand_leads||[]).find(l=>l.id===id);
-  document.querySelectorAll('#pane-book [data-lsave]').forEach(b=>b.onclick=()=>{
-    const l=find(b.dataset.lsave); if(!l) return;
-    document.querySelectorAll(`#pane-book .lead-in[data-lead="${l.id}"]`).forEach(i=>{
-      const v=i.value.trim(); if(!v) return;
-      l[i.dataset.lf]=v; if(i.dataset.lf==='nodes' && !l.quantity && num(v)) l.quantity=String(num(v)*8); });
-    l.missing=leadMissing(l);
-    if(l.missing.length){ recordOp({type:'upsert',collection:'demand_leads',row:l}); persist(); renderAll(); toast('Saved · still missing '+l.missing.map(k=>LEAD_LABEL[k]).join(', ')); return; }
-    leadPromote(l); persist(); renderAll(); toast('Qualified · added to order book · Demand','ok'); });
-  document.querySelectorAll('#pane-book [data-ldrop]').forEach(b=>b.onclick=()=>{
-    const l=find(b.dataset.ldrop); if(!l) return; l.status='dropped'; l.dropped_at=today(); recordOp({type:'upsert',collection:'demand_leads',row:l}); persist(); renderAll(); toast('Lead dropped'); });
-}
 function renderBook(){
-  const nIntake=orderIntakeItems().length, nLeads=demandLeadItems().length;
-  const viewTabs=`<div class="tviews"><button class="tview${BOOK_VIEW==='book'?' on':''}" data-bview="book">Order Book</button><button class="tview${BOOK_VIEW==='intake'?' on':''}" data-bview="intake">Intake${nIntake?`<span>${nIntake}</span>`:''}</button><button class="tview${BOOK_VIEW==='leads'?' on':''}" data-bview="leads">Demand leads${nLeads?`<span>${nLeads}</span>`:''}</button></div>`;
+  const nBook=bookOrders().length, nInd=indicativeOrders().length, nClosed=closedOrders().length;
+  const tab=(k,l,n)=>`<button class="tview${BOOK_VIEW===k?' on':''}" data-bview="${k}">${l}${n?`<span>${n}</span>`:''}</button>`;
+  const viewTabs=`<div class="tviews">${tab('book','Order Book',nBook)}${tab('indicative','Indicative',nInd)}${tab('closed','Closed',nClosed)}</div>`;
   const bindViews=()=>document.querySelectorAll('#pane-book [data-bview]').forEach(b=>b.onclick=()=>{
     BOOK_VIEW=b.dataset.bview; try{ localStorage.setItem('scd_book_view',BOOK_VIEW); }catch(e){} renderBook(); });
-  if(BOOK_VIEW==='intake'){
-    document.getElementById('pane-book').innerHTML = viewTabs + renderOrderIntake();
-    bindViews(); bindOrderIntake(); return;
-  }
-  if(BOOK_VIEW==='leads'){
-    document.getElementById('pane-book').innerHTML = viewTabs + renderDemandLeads();
-    bindViews(); bindDemandLeads(); return;
-  }
+  const pool = BOOK_VIEW==='indicative' ? indicativeOrders() : BOOK_VIEW==='closed' ? closedOrders() : bookOrders();
+  const lead = BOOK_VIEW==='indicative'
+    ? 'Known, not qualified. Never matched, quoted or shown outside. Each card says what is still open. An order moves into the book by itself once every necessary item is answered and it was confirmed in the last '+FRESH_DAYS+' days.'
+    : BOOK_VIEW==='closed' ? 'Expired and traded orders.'
+    : 'Only qualified orders: every necessary item answered, first quote on file, confirmed in the last '+FRESH_DAYS+' days. Felix confirms each one with its party every Monday and Thursday.';
   const q = FILT.book.toLowerCase();
   // dropdown option lists, drawn from whatever is actually in the book
-  const uniq = f => [...new Set(bookOrders().map(o=>(o[f]||'').trim()).filter(Boolean))].sort();
-  const skus = uniq('sku'), regions = uniq('region'), statuses = uniq('status');
+  const uniq = f => [...new Set(pool.map(o=>(o[f]||'').trim()).filter(Boolean))].sort();
+  const skus = uniq('sku'), regions = uniq('region'), statuses = BOOK_VIEW==='closed' ? uniq('status') : [];
   const sel = (id,cur,items,allLabel) =>
     `<select id="${id}"><option value="">${allLabel}</option>` +
     items.map(v=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(v)}</option>`).join('') + `</select>`;
   const match = x =>
     (!q || [x.company,x.contact,x.sku,x.sku_code||skuCode(x),x.region,x.comment].some(v=>(v||'').toLowerCase().includes(q)))
-    && (!FILT.bookStatus || (FILT.bookStatus==='__hot' ? !!x.hot : FILT.bookStatus==='__public' ? pubLive(x) : FILT.bookStatus==='__ticked' ? pubTick(x) : x.status===FILT.bookStatus))
+    && (!FILT.bookStatus || (FILT.bookStatus==='__hot' ? !!x.hot : FILT.bookStatus==='__deal' ? !!activeDealOf(x) : FILT.bookStatus==='__public' ? pubLive(x) : FILT.bookStatus==='__ticked' ? pubTick(x) : x.status===FILT.bookStatus))
     && (!FILT.bookSide   || x.side===FILT.bookSide)
     && (!FILT.bookSku    || x.sku===FILT.bookSku)
     && (!FILT.bookRegion || x.region===FILT.bookRegion);
-  const act = bookOrders().filter(match);
-  // Hot first, then Active, then Indicative, then the rest (stable within each group).
-  const rank = x => x.hot ? 0 : ({Active:1, Indicative:2}[x.status] ?? 3);
-  act.sort((a,b)=>rank(a)-rank(b));
+  const act = pool.filter(match);
+  // Hot first; Indicative: fewest open items first (closest to the book); otherwise newest confirmation first.
+  const nOpen = x => (x.gaps||[]).length;
+  act.sort((a,b)=>(a.hot?0:1)-(b.hot?0:1) || (BOOK_VIEW==='indicative' ? nOpen(a)-nOpen(b) : 0)
+    || String(b.confirmed_at||b.quoted||'').localeCompare(String(a.confirmed_at||a.quoted||'')));
   const bids = act.filter(x=>x.side==='Bid'), offers = act.filter(x=>x.side==='Offer');
   const vol = a=>f0(a.reduce((s,x)=>s+num(x.quantity),0));
   const anyFilter = FILT.book||FILT.bookStatus||FILT.bookSide||FILT.bookSku||FILT.bookRegion;
-  document.getElementById('pane-book').innerHTML = viewTabs + `
+  const none = BOOK_VIEW==='book' ? 'Nothing qualified yet' : 'None';
+  document.getElementById('pane-book').innerHTML = viewTabs + `<div class="sub" style="margin:-6px 0 12px">${lead}</div>
     <div class="filter">
       <input id="fBook" placeholder="Search company, SKU, region…" value="${esc(FILT.book)}">
-      ${sel('fbStatus',FILT.bookStatus,statuses,'All Status').replace('</select>',`<option value="__hot" ${FILT.bookStatus==='__hot'?'selected':''}>Hot only</option><option value="__public" ${FILT.bookStatus==='__public'?'selected':''}>Public (shown)</option><option value="__ticked" ${FILT.bookStatus==='__ticked'?'selected':''}>Public ticked</option></select>`)}
+      ${sel('fbStatus',FILT.bookStatus,statuses,'All Status').replace('</select>',`<option value="__deal" ${FILT.bookStatus==='__deal'?'selected':''}>Active Deal</option><option value="__hot" ${FILT.bookStatus==='__hot'?'selected':''}>Hot only</option><option value="__public" ${FILT.bookStatus==='__public'?'selected':''}>Public (shown)</option><option value="__ticked" ${FILT.bookStatus==='__ticked'?'selected':''}>Public ticked</option></select>`)}
       <select id="fbSide"><option value="">Demand &amp; Supply</option><option value="Bid" ${FILT.bookSide==='Bid'?'selected':''}>Demand</option><option value="Offer" ${FILT.bookSide==='Offer'?'selected':''}>Supply</option></select>
       ${sel('fbSku',FILT.bookSku,skus,'All SKUs')}
       ${sel('fbRegion',FILT.bookRegion,regions,'All Regions')}
@@ -805,9 +785,9 @@ function renderBook(){
     </div>
     <div class="book">
       <div><div class="col-head bids"><span>▼ Bids · Demand (${bids.length})</span><span class="vol">${vol(bids)} GPUs</span></div>
-        <div class="cards">${bids.length?bids.map(orderCard).join(''):'<div class="empty">No bids</div>'}</div></div>
+        <div class="cards">${bids.length?bids.map(orderCard).join(''):`<div class="empty">${none}</div>`}</div></div>
       <div><div class="col-head offers"><span>▲ Offers · Supply (${offers.length})</span><span class="vol">${vol(offers)} GPUs</span></div>
-        <div class="cards">${offers.length?offers.map(orderCard).join(''):'<div class="empty">No offers</div>'}</div></div>
+        <div class="cards">${offers.length?offers.map(orderCard).join(''):`<div class="empty">${none}</div>`}</div></div>
     </div>`;
   document.getElementById('fBook').oninput = e=>{ const p=e.target.selectionStart; FILT.book=e.target.value; renderBook(); refocus('fBook',p); };
   document.getElementById('fbStatus').onchange = e=>{ FILT.bookStatus=e.target.value; renderBook(); };
@@ -4151,7 +4131,7 @@ function lookupOptions(src){
 
 /* ---------- modal forms ---------- */
 const FORMS = {
-  orders:[['side','Side','select',[{v:'Bid',l:'Demand'},{v:'Offer',l:'Supply'}]],['status','Status','select',['Active','Indicative','Traded','Expired']],
+  orders:[['side','Side','select',[{v:'Bid',l:'Demand'},{v:'Offer',l:'Supply'}]],['status','Status — Active (in the book) and Indicative are set by the order book check; set Traded or Expired here','select',['Active','Indicative','Traded','Expired']],
     ['hot','Hot — one of the current top priorities','checkbox',{wide:true}],
     ['public','Public — on the Counter and in the broker / supplier sheets, only while the status is Active','checkbox',{wide:true}],
     ['public_price','Show price — publish the price too (otherwise it reads "On request")','checkbox',{wide:true}],
@@ -4161,6 +4141,11 @@ const FORMS = {
       ['gate_dc','Data center contract','checkbox',{wide:true}],
       ['gate_signoff','Supplier\'s capacity sign-off sheet signed off','checkbox',{wide:true}],
       ['gate_msa','Supplier MSA','checkbox',{wide:true}]]],
+    ['_venue','Compute Matching (outside venue) — only after the Counter rule and gate pass; `venue line` makes the sanitised line','group',[
+      ['cm_consent','Client\'s written consent to list on Compute Matching (names the platform, what the platform sees, the fields shown)','checkbox',{wide:true}],
+      ['cm_fee_cover','Signed agreement pays SCD for introductions made through third-party platforms (supply)','checkbox',{wide:true}],
+      ['cm_handle','Handle Compute Matching assigned (e.g. GPU-7F3A2)','text'],
+      ['cm_status','Listing','select',['','Posted','Pulled']]]],
     ['company','Company','lookup',{src:'company'}],['contact','Contact','lookup',{src:'contact'}],['sku','SKU','datalist',SKUS],
     ['nodes','Nr. of Nodes (8 cards/node)','text'],['quantity','Nr. of Cards (GPUs)','text'],
     ['start_date','Desired start date','text'],
@@ -4171,7 +4156,13 @@ const FORMS = {
     ['pricing_options','Pricing','pricing'],['currency','Currency','select',['USD','EUR']],
     ['interconnect','Interconnect','text'],
     ['form_factor','Form factor','text'],['payment_terms','Payment terms','text'],
-    ['non_circ','Non-circumvention','text'],['quoted','Quoted on (YYYY-MM-DD)','text'],
+    ['end_user','End user (demand): own use, or placed for which kind of end customer','text'],
+    ['ownership','Ownership (supply): owner, or how many parties to the owner','text'],
+    ['hw_status','Hardware status (supply): delivered and racked, or on order (binding PO, delivery date)','text'],
+    ['non_circ','Non-circumvention','text'],
+    ['first_quoted','First quoted (set from the first message; YYYY-MM-DD or timestamp)','text'],
+    ['quoted','Last confirmed on (YYYY-MM-DD)','text'],
+    ['confirmed_how','Confirmed how — direct: the party itself said so; indirect: someone else did, or the deal moved','select',['','direct','indirect']],
     ['comment','Comment','textarea'],['source','Source','text'],
     ['__optional__','Optional','group',[
       ['region','Region (matching key)','text'],['availability','Availability','text'],
@@ -4938,6 +4929,7 @@ function switchTab(pane, push){
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.pane===pane||(t.dataset.pane==='crmgrp'&&inGroup)));
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('active',p.id==='pane-'+pane));
   renderPane(pane);                     // no-op unless this pane is stale
+  if(DATA && DATA.orders){ try{ renderStats(); }catch(e){ console.error('render stats', e); } }   // Order Book tab has its own tiles
   if(Array.isArray(DATA.contacts)){      // data loaded (switchTab also runs before boot finishes)
     if(pane==='market') renderMarket();   // refresh the live feed each time the tab opens
     if(pane==='counter') loadCounter();

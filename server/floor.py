@@ -152,7 +152,8 @@ def macro_region(r: str) -> str:
         return ""
     out = []
     if re.search(r"\b(us|usa|na|north america|united states|canada|america)\b|florida|texas|carolina|virginia|"
-                 r"california|oregon|ohio|georgia|arizona|utah|nevada|new york|illinois|washington", s):
+                 r"california|oregon|ohio|georgia|arizona|utah|nevada|new york|illinois|washington|chicago|atlanta|dallas|"
+                 r"houston|iowa|seattle|denver|phoenix|boston|new jersey|ashburn|kansas|missouri|tennessee|wyoming|montana", s):
         out.append("North America")
     if re.search(r"europe|\beu\b|emea|uk|united kingdom|germany|france|nordic|sweden|norway|finland|iceland|"
                  r"spain|portugal|ital|czech|poland|netherlands|switzerland|ireland|denmark|austria|belgium", s):
@@ -201,6 +202,8 @@ def _clean_text(s, n=280) -> str:
 
 # ---- what is public: ONE rule for the Counter and the Demand Side sheets ----------------------
 PUBLIC_STATUS = "Active"
+DEMAND_EXTRA_STATUS = ()               # since 2026-12-10 only orders in the book (Active = qualified, scripts/order_book.py)
+                                       # are shown outside. To show Indicative bids as "Early stage" again: ("Indicative",)
 # Supply publish gate (hard rule, 2026-12-04): a supply offer is shown outside only when all five
 # are in hand for that exact cluster. Each is a tick box on the Order Book entry; one missing = not
 # published, no "indicative" exception. Fail closed: a blank box counts as missing.
@@ -249,7 +252,10 @@ def why_not_public(o: dict, state: dict | None = None) -> str:
         return "no side"
     if not flag(o.get("public")):
         return "Public not ticked"
-    if o.get("status") != PUBLIC_STATUS:
+    # Demand may show while Indicative too (2026-12-08: share all live demand with co-brokers
+    # and suppliers); supply stays Active-only and behind the publish gate.
+    ok_status = {PUBLIC_STATUS} | (set(DEMAND_EXTRA_STATUS) if o.get("side") == "Bid" else set())
+    if o.get("status") not in ok_status:
         return f"status is {o.get('status') or 'empty'}, not {PUBLIC_STATUS}"
     miss = gate_missing(o)
     if miss:
@@ -324,32 +330,40 @@ def _scd_rows(cfg: dict) -> list[dict]:
     for o in public_book(st):
         if o.get("id") in hidden or o.get("exchange_hide"):
             continue
-        side = "Offer" if o.get("side") in ("Offer", "Ask") else "Bid"
-        price = _num(o.get("price")) if flag(o.get("public_price")) and cfg.get("show_scd_prices", True) else None
-        if price is not None and not (0.05 <= price <= 40):
-            price = None                  # not a $/GPU-hr figure (per node, per month, a typo): show "open"
-        rows.append({
-            "id": "scd-" + str(o.get("id")),
-            "src_id": o.get("id"),
-            "origin": "scd",
-            "side": side,
-            "status": o.get("status") or "",
-            "sku": _clean_text(o.get("sku"), 60),
-            "chip": chip_family(o.get("sku")),
-            "form_factor": _clean_text(o.get("form_factor"), 40),
-            "interconnect": _clean_text(o.get("interconnect"), 40),
-            "nodes": _num(o.get("nodes")),
-            "gpus": _gpus(o),
-            "region": macro_region(o.get("region") or o.get("location_pref")),
-            "term_months": _num(o.get("term_months")),
-            "start": _clean_text(o.get("start_date") or o.get("availability"), 40),
-            "price": price,
-            "currency": (o.get("currency") or "USD")[:3],
-            "updated_at": o.get("updated_at") or o.get("quoted") or "",
-            "confirmed": str(o.get("quoted") or "")[:10],
-            "hot": bool(o.get("hot")),
-        })
+        rows.append(sanitised(o, cfg))
     return rows
+
+
+def sanitised(o: dict, cfg: dict | None = None) -> dict:
+    """One public Order Book entry (merged) as it may leave the desk: macro region only, no
+    company, contact, end party, notes, source or payment detail. The Counter and every outside
+    venue (scripts/venues.py) use this one filter."""
+    cfg = cfg if cfg is not None else load_config()
+    side = "Offer" if o.get("side") in ("Offer", "Ask") else "Bid"
+    price = _num(o.get("price")) if flag(o.get("public_price")) and cfg.get("show_scd_prices", True) else None
+    if price is not None and not (0.05 <= price <= 40):
+        price = None                  # not a $/GPU-hr figure (per node, per month, a typo): show "open"
+    return {
+        "id": "scd-" + str(o.get("id")),
+        "src_id": o.get("id"),
+        "origin": "scd",
+        "side": side,
+        "status": o.get("status") or "",
+        "sku": _clean_text(o.get("sku"), 60),
+        "chip": chip_family(o.get("sku")),
+        "form_factor": _clean_text(o.get("form_factor"), 40),
+        "interconnect": _clean_text(o.get("interconnect"), 40),
+        "nodes": _num(o.get("nodes")),
+        "gpus": _gpus(o),
+        "region": macro_region(o.get("region") or o.get("location_pref")),
+        "term_months": _num(o.get("term_months")),
+        "start": _clean_text(o.get("start_date") or o.get("availability"), 40),
+        "price": price,
+        "currency": (o.get("currency") or "USD")[:3],
+        "updated_at": o.get("updated_at") or o.get("quoted") or "",
+        "confirmed": str(o.get("quoted") or "")[:10],
+        "hot": bool(o.get("hot")),
+    }
 
 
 # ---- broker orders ---------------------------------------------------------------------------
@@ -458,6 +472,8 @@ def alias(tenant: str) -> str:
 def add_order(tenant: str, company: str, email: str, payload: dict, kind: str = "broker") -> dict:
     row = _coerce(payload)
     row["kind"] = kind if kind in ("broker", "supplier", "customer") else "broker"
+    if row["side"] == "Offer":
+        row["review"] = "pending"     # supply is shown to other members only after the operator's review
     cfg = load_config()
     with _locked():
         led = _ledger()
@@ -482,9 +498,35 @@ def update_order(tenant: str | None, oid: str, payload: dict, admin: bool = Fals
                 merged = {k: o.get(k) for k in FIELDS}
                 merged.update({k: v for k, v in payload.items() if k in FIELDS})
                 row = _coerce(merged)
+                if not admin and row["side"] == "Offer" and row.get("status") in ("Active", "Indicative") and \
+                        any(row.get(k) != o.get(k) for k in REVIEW_FIELDS):
+                    o["review"] = "pending"
                 o.update(row)
                 o["updated_at"] = _now()
                 led["orders"][i] = o
+                led["rev"] = int(led.get("rev", 0)) + 1
+                _atomic_write(LEDGER, led)
+                return o
+    raise KeyError("no such order")
+
+
+# A member's offer is supply the host would be showing: it waits until the operator has checked it (2026-12-14).
+REVIEW_FIELDS = ("sku", "form_factor", "interconnect", "nodes", "gpus", "region", "term_months", "start",
+                 "price", "price_min", "price_max", "rfs_from", "rfs_to", "specs")
+
+
+def pending_review() -> list[dict]:
+    return [o for o in _ledger()["orders"] if o.get("review") == "pending" and o.get("status") in ("Active", "Indicative")]
+
+
+def set_review(oid: str, ok: bool, note: str = "") -> dict:
+    with _locked():
+        led = _ledger()
+        for o in led["orders"]:
+            if o.get("id") == oid:
+                o["review"] = "approved" if ok else "rejected"
+                o["review_note"] = _clean_text(note, 200)
+                o["reviewed_at"] = _now()
                 led["rev"] = int(led.get("rev", 0)) + 1
                 _atomic_write(LEDGER, led)
                 return o
@@ -516,11 +558,15 @@ def _broker_rows(viewer_tenant: str | None, admin: bool) -> list[dict]:
         if o.get("status") not in ("Active", "Indicative") and not (admin or o.get("tenant") == viewer_tenant):
             continue
         mine = viewer_tenant is not None and o.get("tenant") == viewer_tenant
+        if o.get("review") in ("pending", "rejected") and not (admin or mine):
+            continue                  # a member's offer waits for the host desk's review before others see it
         r = {k: o.get(k) for k in ("id", "side", "status", "sku", "form_factor", "interconnect", "nodes", "gpus",
                                    "term_months", "start", "price", "currency", "updated_at", "created_at",
                                    "valid_until", "commitment", "rfs_from", "rfs_to", "price_min", "price_max", "specs")}
         r["origin"] = "broker"
         r["kind"] = o.get("kind") or "broker"
+        r["review"] = o.get("review") or ""
+        r["review_note"] = o.get("review_note") or "" if (mine or admin) else ""
         r["missing"] = qualification(o)
         r["firm"] = not r["missing"]
         # the end party is never disclosed: its owner sees it, the host sees only a fingerprint for disputes
@@ -551,7 +597,8 @@ def _region_ok(a: str, b: str) -> bool:
 
 def match(orders: list[dict]) -> list[dict]:
     bids = [o for o in orders if o["side"] == "Bid" and o.get("status") in ("Active", "Indicative")]
-    offers = [o for o in orders if o["side"] == "Offer" and o.get("status") in ("Active", "Indicative")]
+    offers = [o for o in orders if o["side"] == "Offer" and o.get("status") in ("Active", "Indicative")
+              and o.get("review") not in ("pending", "rejected")]
     out = []
     for b in bids:
         for f in offers:

@@ -56,12 +56,35 @@ On the Counter the order is stored encrypted (AES-256-GCM) and you show up as an
 | `server/desk_server.py` | Your Deal Desk: serves the app, keeps state on your machine, talks to a Counter if you give it one |
 | `server/floor.py` | The Counter: sanitiser, firm or indicative, aliases, encryption at rest, matcher |
 | `server/portal.py` | For operators: Google sign-in, approval, team, Counter keys, the Counter API. Never holds a desk |
+| `server/desk_mcp.py` | Your Deal Desk as an MCP server: private for your own assistant, public for your customers |
+| `server/counter_mcp.py` | The Counter as an MCP server for members (the portal mounts it at `/mcp`) |
+| `server/mcp_rpc.py` | The MCP core: JSON-RPC over stdio and Streamable HTTP, standard library only |
 | `server/registry.py` | For operators: members, invites, approval, Counter key hashes |
 | `bin/bos-admin` | Operator CLI |
 | `agents/` | Claude Code agent templates: intake, meeting sync, outreach drafts, contract review, desk analyst |
 | `deploy/` | Caddy config, systemd unit, env example, backup script |
 | `docs/` | Setup, desk API, network rules, knowledge base |
 | `examples/` | Made-up orders and a sample CRM file |
+
+## Ask your desk from your AI (MCP)
+
+MCP (Model Context Protocol) lets an assistant like Claude Code call tools. Your desk ships with an
+MCP server, two ways. Private, for you: your assistant reads your whole desk, over stdio, on your
+machine.
+
+```bash
+claude mcp add desk -- python3 ~/brokerage-os/server/desk_mcp.py --tenant local
+```
+
+Public, for your customers and suppliers: they ask their own assistant what you have and send you
+requests. It shows only orders you ticked Public that are Active, at region level, without names.
+
+```bash
+python3 server/desk_mcp.py --public --http --port 8788 --company "My Desk" --about about.md
+```
+
+A Counter's portal serves the Counter MCP at `/mcp` for members with their Counter key. Setup,
+every tool and the security notes: `docs/MCP.md`.
 
 ## Firm and indicative
 
