@@ -15,7 +15,9 @@ var HOST_LBL = (window.BROKER && window.BROKER.host_label) || 'Host';
 
 function brokerBoot(){
   if(!BROKER){
-    // the host desk's own desk: Pricing sits with the archived tabs, the Counter is a normal tab
+    // the host desk's own desk: Pricing sits with the archived tabs, the Counter tab is hidden (/counter still opens it)
+    var ct = document.querySelector('#tabs .tab[data-pane="counter"]');
+    if(ct){ ct.style.display = 'none'; ct.classList.remove('tab'); }
     return;
   }
   document.title = BROKER.company + ' · Deal Desk';
@@ -23,21 +25,21 @@ function brokerBoot(){
   // a member syncs orders to the Counter one by one (excShare); the host's Public boxes do not apply here
   if(typeof FORMS!=='undefined' && FORMS.orders) FORMS.orders = FORMS.orders.filter(function(f){ return f[0]!=='public' && f[0]!=='public_price'; });
   // tabs: keep the broker set, un-archive Market and Pricing, drop the host desk-only ones
-  var keep = {counter:1, book:1, deals:1, crmgrp:1, tasks:1, economics:1, pricing:1, market:1, archive:1};
+  var keep = {counter:1, felix: BROKER.felix ? 1 : 0, book:1, deals:1, crmgrp:1, tasks:1, economics:1, pricing:1, market:1, archive:1};
   document.querySelectorAll('#tabs .tab[data-pane]').forEach(function(t){
     var p = t.dataset.pane;
     if(!keep[p]){ t.style.display = 'none'; t.classList.remove('tab'); return; }
     t.classList.remove('tab-archived');
   });
   // a broker's desk only routes to its own panes (a typed /site URL falls back to the Counter)
-  var allowed = ['counter','pricing','tasks','book','deals','crmoverview','supplier','customer','brokers','crm','economics','market','archive'];
+  var allowed = ['counter','pricing','tasks','felix','book','deals','crmoverview','supplier','customer','brokers','crm','economics','market','archive'];
   PANES.splice(0, PANES.length); allowed.forEach(function(p){ PANES.push(p); });
   var tog = document.getElementById('tabArchivedToggle'); if(tog) tog.style.display = 'none';
   ['deskaas','finance','linkedin'].forEach(function(p){
     var t = document.querySelector('#crmGroupBar .tab[data-pane="'+p+'"]'); if(t) t.remove(); });
   // order: Counter · Order Book · Deals · CRM · Tasks · Economics · Pricing · Market · Archive
   var bar = document.getElementById('tabs');
-  ['counter','book','deals','crmgrp','tasks','economics','pricing','market','archive'].forEach(function(p){
+  ['counter','felix','book','deals','crmgrp','tasks','economics','pricing','market','archive'].forEach(function(p){
     var t = bar.querySelector('.tab[data-pane="'+p+'"]'); if(t) bar.appendChild(t); });
   var lab = {economics:'Commission', market:'Price indices'};
   Object.keys(lab).forEach(function(p){ var l = bar.querySelector('.tab[data-pane="'+p+'"] .tab-label'); if(l) l.textContent = lab[p]; });
@@ -52,7 +54,7 @@ function brokerBoot(){
       + (LOCAL_ONLY?'<button class="btn btn-sm" id="bosBackup" title="Download or restore a copy of your desk">Backup</button>':'')
       + '<button class="btn btn-sm" id="bosImport" title="Import contacts from another CRM (CSV). The file is read on your side and stays in your desk.">⇪ Import CRM</button>'
       + '<button class="btn btn-sm" id="bosTour" title="Guided tour">Tour</button>'
-      + '<a class="btn btn-sm" href="https://www.swisscomputedesk.ch/counter" target="_blank" rel="noopener">Docs</a>'
+      + '<a class="btn btn-sm" href="https://www.swisscomputedesk.ch/bos" target="_blank" rel="noopener">Docs</a>'
       + (BROKER.counter_url?'<a class="btn btn-sm" href="'+esc(BROKER.counter_url)+'/b/account" target="_blank" rel="noopener">Counter account</a>':'');
     hr.insertBefore(who, hr.firstChild);
     who.querySelector('#bosImport').onclick = function(){ openCrmImport(); };
@@ -606,7 +608,7 @@ function crmiImport(){
 }
 
 /* ---------------- Guided tour ---------------- */
-var BOS_DOCS = 'https://www.swisscomputedesk.ch/counter';
+var BOS_DOCS = 'https://www.swisscomputedesk.ch/bos';
 function bosTourSteps(){ return [
   {t:null, h:'Welcome', b:'This is your Deal Desk. Order book, deals, CRM and commission, running on your side next to your own tools. The Counter is the one shared part. Two minutes, eleven steps. The tour is in the header if you want it again.', example:true},
   {t:'.bos-local', pane:'counter', h:'Your desk is yours', b:'Contacts, deals, notes and imported CRM data stay with you. We cannot see them. Nothing goes to the Counter unless you sync it.'},

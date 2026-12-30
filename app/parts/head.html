@@ -5,7 +5,7 @@
 <base href="/">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Counter</title>
-<!-- PWA: installable, app-like window for Jan. SW is network-only (no caching). -->
+<!-- PWA: installable, app-like window. SW is network-only (no caching). -->
 <link rel="manifest" href="/manifest.json">
 <script>(function(){var m="light";try{m=localStorage.getItem("scd_theme")||"light";}catch(e){}document.documentElement.setAttribute("data-theme",m);})();</script>
 <meta name="theme-color" content="#FCFDFD" media="(prefers-color-scheme:light)">
@@ -17,7 +17,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="SCD Desk">
+<meta name="apple-mobile-web-app-title" content="Deal Desk">
 <script>if('serviceWorker' in navigator){
   // A new build ships a new sw.js; once it takes control, reload once so the fresh shell
   // shows up on the first refresh instead of the second (stale-while-revalidate).
@@ -687,6 +687,44 @@ tr.site-hit td{background:color-mix(in srgb,var(--gold) 7%,transparent)}
 .bos-tag{font-family:var(--mono);font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--faint)}
 .bos-local{font-size:11px;color:#2f6b3a;background:#eef6ee;border:1px solid #cfe3cf;border-radius:10px;padding:2px 8px;white-space:nowrap}
 @media (max-width:760px){.bos-tag{display:none}}
+
+/* Felix review page (app/parts/felix.js) */
+.fx-wrap{max-width:1500px;margin:0 auto;padding:4px 0 40px}
+.fx-top{display:flex;justify-content:space-between;align-items:flex-end;margin:4px 0 10px}
+.fx-h{margin:0;font-size:20px;font-weight:600;color:var(--ink)} .fx-sub{color:var(--muted);font-size:12.5px;margin-top:3px}
+.fx-h3{font-size:14px;font-weight:600;margin:26px 0 8px;color:var(--ink)}
+.fx-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.fx-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.fx-head{display:flex;flex-direction:column;gap:3px;margin-bottom:10px}
+.fx-ref{font:600 11px/1 ui-monospace,monospace;color:var(--muted);background:var(--surface2);padding:3px 6px;border-radius:5px}
+.fx-co{font-size:15px;color:var(--ink)} .fx-meta{font-size:12px;color:var(--muted)} .fx-meta a{color:var(--gold)}
+.fx-kind{font-size:11px;font-weight:600;padding:2px 7px;border-radius:9px;background:var(--sky);color:var(--sky-ink);margin:0 4px}
+.fx-k-nudge{background:var(--sun);color:var(--sun-ink)} .fx-k-close{background:var(--rose);color:var(--rose-ink)} .fx-k-round,.fx-k-alive{background:var(--mint);color:var(--mint-ink)}
+.fx-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(300px,1.5fr) minmax(300px,1.3fr);gap:14px}
+@media (max-width:1100px){.fx-grid{grid-template-columns:1fr}}
+.fx-col-h{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--faint);margin-bottom:6px}
+.fx-order{border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:8px;font-size:12px}
+.fx-order-h{margin-bottom:5px;color:var(--muted)} .fx-order-h a{color:var(--gold)}
+.fx-side{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:8px;margin-right:4px}
+.fx-bid{background:var(--bid-bg);color:var(--bid)} .fx-offer{background:var(--offer-bg);color:var(--offer)}
+.fx-kv{display:flex;flex-direction:column;gap:2px} .fx-kv b{display:inline-block;min-width:82px;color:var(--muted);font-weight:500}
+.fx-miss{margin-top:6px;color:var(--peach-ink);font-weight:500} .fx-ok{margin-top:6px;color:var(--mint-ink)}
+.fx-read{font-size:11.5px;color:var(--faint)}
+.fx-ctx{max-height:340px;overflow:auto;background:var(--surface2);border-radius:8px;padding:8px}
+.fx-msg{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 8px;margin-bottom:6px;font-size:12.5px}
+.fx-felix{background:var(--sky);border-color:transparent} .fx-owner{background:var(--mint);border-color:transparent}
+.fx-msg-h{font-size:11px;color:var(--muted);margin-bottom:2px} .fx-msg-h a{color:var(--muted)}
+.fx-msg-t{white-space:normal;word-break:break-word;color:var(--text)}
+.fx-draft{width:100%;box-sizing:border-box;font:13px/1.45 inherit;font-family:inherit;padding:8px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);color:var(--text);resize:vertical}
+.fx-draft-ro{font-size:12.5px;background:var(--surface2);border-radius:8px;padding:6px 8px;margin:4px 0 8px}
+.fx-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.fx-edited,.fx-note{font-size:11.5px;color:var(--peach-ink)} .fx-note code{font-size:11px}
+.fx-finding{font-size:13px;background:var(--rose);border-radius:8px;padding:8px}
+.fx-empty{color:var(--faint);font-size:12px}
+.fx-warn{background:var(--peach);color:var(--peach-ink);font-size:12.5px;font-weight:500;border-radius:7px;padding:6px 10px;margin:-2px 0 10px}
+.fx-stale{border-color:var(--peach-ink)}
+.fx-list{display:flex;flex-direction:column;gap:5px} .fx-li{font-size:12.5px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
+.fx-li a{color:var(--gold)}
 </style>
 </head>
 <body>
@@ -708,6 +746,7 @@ tr.site-hit td{background:color-mix(in srgb,var(--gold) 7%,transparent)}
 <div class="tabs" id="tabs">
   <div class="tab" data-pane="tasks"><span class="tab-label">Tasks</span><span class="cnt" id="c-tasks"></span></div>
   <div class="tab" data-pane="counter"><span class="tab-label">Counter</span></div>
+  <div class="tab" data-pane="felix"><span class="tab-label">Felix</span><span class="cnt" id="c-felix"></span></div>
   <div class="tab" data-pane="deals"><span class="tab-label">Deals</span><span class="cnt" id="c-deals"></span></div>
   <div class="tab" data-pane="book"><span class="tab-label">Order Book</span><span class="cnt" id="c-book"></span></div>
   <div class="tab tab-work" data-pane="crmgrp"><span class="tab-label">CRM</span><span class="cnt" id="c-crmgrp"></span></div>
@@ -760,6 +799,7 @@ tr.site-hit td{background:color-mix(in srgb,var(--gold) 7%,transparent)}
   <div class="pane" id="pane-economics"></div>
   <div class="pane" id="pane-site"></div>
   <div class="pane" id="pane-counter"></div>
+  <div class="pane" id="pane-felix"></div>
   <div class="pane" id="pane-pricing"></div>
 </div>
 

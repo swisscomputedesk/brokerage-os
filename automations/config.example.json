@@ -1,0 +1,22 @@
+{
+  "owner": "Alex Example",
+  "owner_email": "alex@example.com",
+  "company": "Example Desk",
+  "own_domain": "example.com",
+  "signature": "Alex Example\nExample Desk",
+  "desk_url": "http://127.0.0.1:8787",
+  "public_url": "http://127.0.0.1:8787",
+  "owner_slack_id": "",
+  "slack_team_id": "",
+  "channel_suffix": "-desk",
+  "channels": {"admin": "", "order_book": "", "dealdesk": "", "outreach": "", "legal": "", "content": ""},
+  "drive_folders": {"business": "", "supplier": "", "customer": "", "broker": "", "deskaas": "", "financing": "", "hardware": ""},
+  "notes_dir": "",
+  "private_notes_dir": "",
+  "notify_cmd": "",
+  "telegram_chat": "",
+  "block_pattern": "",
+  "blocked_domains": [],
+  "aliases": {"acme compute inc": "Acme Compute"},
+  "never_customer": []
+}

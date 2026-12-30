@@ -1,0 +1,47 @@
+# The schedule of a full desk. Start with one line, read what it writes for a week, then add the next.
+# Every job goes through jobrun.py, so job_health.py can tell you when one stops succeeding.
+# flock -n -E 75: when the last run is still busy, skip this one.
+BOS=/home/you/brokerage-os/automations
+PY=/usr/bin/python3
+
+# intake
+*/5 * * * *     $PY $BOS/jobrun.py slack_intake  flock -n -E 75 /tmp/bos-slack.lock $PY $BOS/slack_intake.py
+*/5 * * * *     $PY $BOS/jobrun.py mail_intake   flock -n -E 75 /tmp/bos-mail.lock $PY $BOS/mail_intake.py
+*/2 * * * *     $PY $BOS/jobrun.py attachments   flock -n -E 75 /tmp/bos-att.lock $PY $BOS/attachment_intake.py run
+*/15 * * * *    $PY $BOS/jobrun.py meetings      flock -n -E 75 /tmp/bos-meet.lock $PY $BOS/granola_desk_sync.py
+*/15 * * * *    $PY $BOS/jobrun.py conversations flock -n -E 75 /tmp/bos-conv.lock $PY $BOS/conversation_sync.py
+*/30 * * * *    $PY $BOS/jobrun.py reconcile     flock -n -E 75 /tmp/bos-rec.lock $PY $BOS/inbound_reconcile.py run
+
+# order book
+5-59/10 * * * * $PY $BOS/jobrun.py gate          flock -n -E 75 /tmp/bos-gate.lock $PY $BOS/order_book.py gate --quiet
+45 8 * * *      $PY $BOS/jobrun.py agenda        $PY $BOS/order_book_checkin.py --post
+*/5 * * * *     $PY $BOS/jobrun.py checkin       flock -n -E 75 /tmp/bos-checkin.lock $PY $BOS/checkin_reader.py run
+
+# Felix
+*/10 * * * *    $PY $BOS/jobrun.py felix         flock -w 45 -E 75 /tmp/bos-felix.lock $PY $BOS/felix.py run
+* * * * *       $PY $BOS/jobrun.py felix_decide  flock -n -E 75 /tmp/bos-felix.lock $PY $BOS/felix.py decide
+3-59/10 * * * * $PY $BOS/jobrun.py felix_page    flock -n -E 75 /tmp/bos-felix-page.lock $PY $BOS/felix_inbox.py build
+* * * * *       $PY $BOS/jobrun.py felix_jobs    $PY $BOS/felix_jobs.py tick
+
+# the board
+7,37 * * * *    $PY $BOS/jobrun.py sweep         flock -n -E 75 /tmp/bos-sweep.lock $PY $BOS/desk_sweep.py run
+12,42 * * * *   $PY $BOS/jobrun.py lint          flock -n -E 75 /tmp/bos-lint.lock $PY $BOS/desk_lint.py run
+*/5 * * * *     $PY $BOS/jobrun.py replies       $PY $BOS/dealdesk_replies.py watch
+
+# tasks
+2-59/15 * * * * $PY $BOS/jobrun.py task_gate     flock -n -E 75 /tmp/bos-task.lock $PY $BOS/task_gate.py run
+30 18 * * *     $PY $BOS/jobrun.py task_digest   $PY $BOS/task_gate.py digest --send
+*/2 * * * *     $PY $BOS/jobrun.py task_sync     flock -n -E 75 /tmp/bos-tsync.lock $PY $BOS/task_sync.py
+
+# matching
+11,41 * * * *   $PY $BOS/jobrun.py m_ingest      flock -n -E 75 /tmp/bos-mi.lock $PY $BOS/match_ingest.py
+25 * * * *      $PY $BOS/jobrun.py m_profiles    flock -n -E 75 /tmp/bos-mp.lock $PY $BOS/match_profiles.py --max 40
+30 3 * * *      $PY $BOS/jobrun.py m_learn       flock -n -E 75 /tmp/bos-ml.lock $PY $BOS/match_learn.py all
+
+# outreach and content
+30 8 * * 1      $PY $BOS/jobrun.py partners      $PY $BOS/checkin_suggest.py propose
+52 7 * * 1-6    $PY $BOS/jobrun.py content       $PY $BOS/content_desk.py suggest
+
+# watching the watchers
+*/10 * * * *    $PY $BOS/job_health.py run
+40 7 * * 1      $PY $BOS/jobrun.py scorecard     $PY $BOS/agent_scorecard.py --send

@@ -10,7 +10,12 @@ The Counter is the shared OTC desk of a network. One order book. When you want a
 seen, you sync it from your desk to the Counter. Members find matches there and align on deals.
 That is the only shared part.
 
-Docs with diagrams, screenshots and setup prompts: **https://www.swisscomputedesk.ch/counter**
+Around the desk sit the **automations**: Felix, who asks for what is missing on an order, the gate that decides
+what is in the book, intake from Slack, mail and meetings, matching, tasks and the daily check-in. The code is in
+`automations/`.
+
+**The whole system in pictures, and why each part exists: https://www.swisscomputedesk.ch/bos**
+The Counter: https://www.swisscomputedesk.ch/bos/counter
 
 ## Start
 
@@ -52,7 +57,7 @@ On the Counter the order is stored encrypted (AES-256-GCM) and you show up as an
 
 | Path | What |
 |---|---|
-| `app/parts/` | The Deal Desk app (`head.html`, `app.js`, `matching.js`, `brokeros.js`), built into `app/index.html` |
+| `app/parts/` | The Deal Desk app (`head.html`, `app.js`, `matching.js`, `felix.js`, `brokeros.js`), built into `app/index.html` |
 | `server/desk_server.py` | Your Deal Desk: serves the app, keeps state on your machine, talks to a Counter if you give it one |
 | `server/floor.py` | The Counter: sanitiser, firm or indicative, aliases, encryption at rest, matcher |
 | `server/portal.py` | For operators: Google sign-in, approval, team, Counter keys, the Counter API. Never holds a desk |
@@ -61,9 +66,12 @@ On the Counter the order is stored encrypted (AES-256-GCM) and you show up as an
 | `server/mcp_rpc.py` | The MCP core: JSON-RPC over stdio and Streamable HTTP, standard library only |
 | `server/registry.py` | For operators: members, invites, approval, Counter key hashes |
 | `bin/bos-admin` | Operator CLI |
-| `agents/` | Claude Code agent templates: intake, meeting sync, outreach drafts, contract review, desk analyst |
+| `automations/` | Felix, the order gate, the check-in, intake, matching, tasks, board upkeep, job monitoring. Start with `docs/AUTOMATIONS.md` |
+| `server/felix_page.py` | The Felix page: every message he wants to send, with Send, Send edited and Reject |
+| `agents/` | Claude Code agent templates: intake, meeting sync, outreach drafts, contract review, desk analyst, content, copyediting |
+| `tests/` | Rules that must hold: what may enter the book, who is asked what, every write has a reason |
 | `deploy/` | Caddy config, systemd unit, env example, backup script |
-| `docs/` | Setup, desk API, network rules, knowledge base |
+| `docs/` | Setup, automations, desk API, network rules, knowledge base |
 | `examples/` | Made-up orders and a sample CRM file |
 
 ## Ask your desk from your AI (MCP)

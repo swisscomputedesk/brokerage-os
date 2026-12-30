@@ -1,0 +1,258 @@
+{
+ "built": "2026-03-10T09:00:00",
+ "enabled": true,
+ "auto": [],
+ "muted": [],
+ "items": [
+  {
+   "n": 12,
+   "ref": "F12",
+   "kind": "ask",
+   "kind_label": "Ask",
+   "created": "2026-03-10T08:00:00Z",
+   "age_h": 1,
+   "card": "",
+   "thread": "",
+   "channel": "tamarack-desk",
+   "company": "Tamarack AI Labs",
+   "to": "Ana",
+   "rel": "direct",
+   "asks": [
+    "Interconnect",
+    "Payment",
+    "End user"
+   ],
+   "read": "read: whole channel, 14 messages, 1 call, 2 mails",
+   "orders": [
+    {
+     "id": "O-7KQ2MA",
+     "side": "Bid",
+     "status": "Indicative",
+     "known": {
+      "sku": "B300",
+      "nodes": "64",
+      "term_months": "24",
+      "availability": "February",
+      "price_range": "5.00 to 5.40",
+      "region": "Europe"
+     },
+     "missing": [
+      "Interconnect",
+      "Payment",
+      "End user"
+     ],
+     "summary": "64 nodes B300",
+     "role": "demand"
+    }
+   ],
+   "draft": "",
+   "draft_plain": "Hi Ana, thanks for the update on the 64 nodes of B300.\n\nTo place it I still need three things:\n1. InfiniBand, or is RoCE fine too?\n2. Which payment terms work for you, for example monthly or a prepayment?\n3. Is this for your own training, or for a customer of yours?",
+   "context": [
+    {
+     "ts": "970",
+     "at": "2026-03-09T03:00:00Z",
+     "who": "Ana",
+     "where": "thread",
+     "mine": false,
+     "text": "Hey, we are looking for 64 nodes of B300 in Europe, 24 months. Budget is 5.00 to 5.40.",
+     "link": "#"
+    },
+    {
+     "ts": "971",
+     "at": "2026-03-09T04:00:00Z",
+     "who": "Owner",
+     "where": "thread",
+     "mine": true,
+     "text": "Great, let me check what we have. When do you need it live?",
+     "link": "#"
+    },
+    {
+     "ts": "996",
+     "at": "2026-03-10T05:00:00Z",
+     "who": "Ana",
+     "where": "thread",
+     "mine": false,
+     "text": "February would be ideal, a few weeks later is ok.",
+     "link": "#"
+    }
+   ]
+  },
+  {
+   "n": 13,
+   "ref": "F13",
+   "kind": "nudge",
+   "kind_label": "Reminder",
+   "created": "2026-03-10T07:00:00Z",
+   "age_h": 2,
+   "card": "",
+   "thread": "",
+   "channel": "fjord-desk",
+   "company": "Fjord Data Centers",
+   "to": "Marek",
+   "rel": "direct",
+   "asks": [
+    "Hardware status"
+   ],
+   "read": "read: whole channel, 9 messages",
+   "orders": [
+    {
+     "id": "O-3XN8PT",
+     "side": "Offer",
+     "status": "Indicative",
+     "known": {
+      "sku": "H200",
+      "nodes": "32",
+      "region": "Europe",
+      "price": "2.35",
+      "term_months": "12",
+      "availability": "now",
+      "interconnect": "InfiniBand",
+      "payment_terms": "monthly",
+      "ownership": "own cluster"
+     },
+     "missing": [
+      "Hardware"
+     ],
+     "summary": "32 nodes H200",
+     "role": "supply"
+    }
+   ],
+   "draft": "",
+   "draft_plain": "Hey Marek, just a quick follow-up on the above.",
+   "context": [
+    {
+     "ts": "924",
+     "at": "2026-03-07T05:00:00Z",
+     "who": "Marek",
+     "where": "thread",
+     "mine": false,
+     "text": "We have 32 nodes of H200 free, 2.35 for 12 months.",
+     "link": "#"
+    },
+    {
+     "ts": "948",
+     "at": "2026-03-08T05:00:00Z",
+     "who": "Felix",
+     "where": "thread",
+     "mine": true,
+     "text": "Hi Marek, thanks. Are the nodes installed and running today, or still on order?",
+     "link": "#"
+    }
+   ]
+  },
+  {
+   "n": 14,
+   "ref": "F14",
+   "kind": "close",
+   "kind_label": "Is it over?",
+   "created": "2026-03-10T06:00:00Z",
+   "age_h": 3,
+   "card": "",
+   "thread": "",
+   "channel": "larkspur-desk",
+   "company": "Larkspur Cloud",
+   "to": "",
+   "rel": "direct",
+   "asks": [],
+   "read": "read: whole channel, 22 messages",
+   "finding": {
+    "who": "Priya",
+    "date": "9 March",
+    "quote": "We went with another provider for the 8 nodes, thanks for your help on this one.",
+    "link": ""
+   },
+   "orders": [
+    {
+     "id": "O-9BC4DE",
+     "side": "Bid",
+     "status": "Indicative",
+     "known": {
+      "sku": "B200",
+      "nodes": "8",
+      "term_months": "6",
+      "region": "US"
+     },
+     "missing": [
+      "Payment"
+     ],
+     "summary": "8 nodes B200",
+     "role": "demand"
+    }
+   ],
+   "draft": "",
+   "draft_plain": "",
+   "context": [
+    {
+     "ts": "902",
+     "at": "2026-03-06T07:00:00Z",
+     "who": "Felix",
+     "where": "thread",
+     "mine": true,
+     "text": "Hi Priya, is the request for 8 nodes of B200 still live?",
+     "link": "#"
+    },
+    {
+     "ts": "980",
+     "at": "2026-03-09T13:00:00Z",
+     "who": "Priya",
+     "where": "thread",
+     "mine": false,
+     "text": "We went with another provider for the 8 nodes, thanks for your help on this one.",
+     "link": "#"
+    }
+   ]
+  }
+ ],
+ "needs": [
+  {
+   "company": "Quanta Robotics",
+   "channel": "quanta-desk",
+   "orders": [
+    {
+     "id": "O-5TT1ZZ",
+     "side": "Bid",
+     "status": "Indicative",
+     "known": {
+      "sku": "H100",
+      "nodes": "16"
+     },
+     "missing": [
+      "Term"
+     ],
+     "summary": "16 nodes H100",
+     "role": "demand"
+    }
+   ],
+   "why": "No answer after two reminders. Over to you.",
+   "last_out": "2026-03-03T07:00:00Z",
+   "thread": ""
+  }
+ ],
+ "running": [
+  {
+   "company": "Orion Media Group",
+   "channel": "orion-desk",
+   "orders": [
+    {
+     "id": "O-8HH2KK",
+     "side": "Bid",
+     "status": "Indicative",
+     "known": {
+      "sku": "B200",
+      "nodes": "4"
+     },
+     "missing": [
+      "Region"
+     ],
+     "summary": "4 nodes B200",
+     "role": "demand"
+    }
+   ],
+   "status": "waiting",
+   "last_out": "2026-03-09T07:00:00Z",
+   "next": "reminder 1",
+   "thread": ""
+  }
+ ],
+ "jobs": []
+}

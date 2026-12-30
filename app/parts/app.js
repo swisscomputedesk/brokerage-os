@@ -561,7 +561,7 @@ function renderStats(){
 }
 
 /* ---------- filters state ---------- */
-const FILT = { book:'', bookStatus:'', bookSide:'', bookSku:'', bookRegion:'', deals:'', dealsType:'', offers:'', offersStatus:'', contacts:'', contactTier:'primary', finance:'', financeType:'all', deskaas:'', brokers:'', supplier:'', customer:'', supply:'', supplyTier:'', demand:'' };
+const FILT = { book:'', bookStatus:'', bookDeal:'', bookSide:'', bookSku:'', bookRegion:'', deals:'', dealsType:'', offers:'', offersStatus:'', contacts:'', contactTier:'primary', finance:'', financeType:'all', deskaas:'', brokers:'', supplier:'', customer:'', supply:'', supplyTier:'', demand:'' };
 // Re-rendering a pane replaces its filter <input>, stealing focus after each
 // keystroke. Restore focus + caret to the freshly-rendered input so typing flows.
 function refocus(id, pos){
@@ -579,7 +579,7 @@ function refocus(id, pos){
 const bookOrders = () => (DATA.orders||[]).filter(o=>o.status==='Active');
 const indicativeOrders = () => (DATA.orders||[]).filter(o=>o.status==='Indicative');
 const closedOrders = () => (DATA.orders||[]).filter(o=>o.status!=='Active' && o.status!=='Indicative');
-// Order shapes (Order Book tab tiles, Jan 2026-12-14): every open order (Active + Indicative, duplicates once)
+// Order shapes (Order Book tab tiles, 2026-12-14): every open order (Active + Indicative, duplicates once)
 // grouped by side · GPU family · node count · RFS quarter, ranked by how many different parties sit in it,
 // with the other side of the same shape next to it ("9 parties want 32 nodes B300 in Q1 2027 · 5 offer it").
 const SHAPE_FAM = [['GB300','GB300'],['GB200','GB200'],['B300','B300'],['B200','B200'],['H200','H200'],['H100','H100'],
@@ -700,6 +700,14 @@ function activeDealChip(x){
   const d = activeDealOf(x); if(!d) return '';
   return `<span class="chip" style="background:var(--ink);color:var(--on-ink);font-weight:600;margin-left:6px;vertical-align:middle" title="${esc(dealName(d))} · ${esc(d.stage)}">Active Deal</span>`;
 }
+// Where a request comes from and what kind it is. via_role: co-broker = an end customer reached through
+// them; broker = the broker itself is asking, no end customer behind it.
+function sourceChips(x){
+  const out=[];
+  if(x.via_name) out.push(`<span class="chip" style="background:var(--mint);color:var(--mint-ink);font-weight:600" title="Where this order comes from">${esc(x.via_role||'co-broker')}: ${esc(x.via_name)}</span>`);
+  if(x.request_type==='Hardware') out.push('<span class="chip" style="background:var(--rose);color:var(--rose-ink);font-weight:600" title="Buys the hardware, not GPU hours">Hardware request</span>');
+  return out.join('');
+}
 function orderCard(x){
   const cls = x.side==='Bid'?'bid':'offer';
   const co = DATA.companies.find(c=>c.company===x.company);
@@ -708,10 +716,10 @@ function orderCard(x){
   const cur = x.currency==='EUR'?'€':'$';
   const opts = pricingOptionsOf(x);
   const priceChips = opts.length
-    ? opts.map(p=>`<span class="chip">${cur}${esc(p.price)}/hr · ${esc(p.term||'—')}${p.down?' · '+esc(p.down)+' down':''}</span>`).join('')
+    ? opts.map(p=>`<span class="chip">${p.price?cur+esc(p.price)+'/hr':'no price'} · ${esc(p.term||'—')}${p.down?' · '+esc(p.down)+' down':''}</span>`).join('')
     : (x.term_months?`<span class="chip">${esc(x.term_months)}mo</span>`:'');
   const hardReq = x.hard_req_flag==='yes';
-  const meta = [x.hot && '<span class="chip hot">Hot</span>', pubChip(x),
+  const meta = [sourceChips(x), x.hot && '<span class="chip hot">Hot</span>', pubChip(x),
     x.sku && `<span class="chip sku">${esc(x.sku)}</span>`,
     x.quantity && `<span class="chip">${f0(num(x.quantity))} GPU</span>`,
     x.nodes && `<span class="chip">${esc(x.nodes)} nodes</span>`,
@@ -733,6 +741,7 @@ function orderCard(x){
     <div class="sku-code" title="Stock-keeping unit — unique per order">${esc(code)}</div>
     <div class="card-meta">${meta}</div>
     ${x.status==='Indicative'&&x.book_note?`<div class="card-note" style="color:var(--sun-ink)"><b>Not in the book:</b> ${esc(x.book_note)}</div>`:''}
+    ${x.pricing_text?`<div class="card-note" style="white-space:pre-line"><b>Pricing:</b> ${esc(x.pricing_text)}</div>`:''}
     ${req?`<div class="card-note"><b>${reqLabel}:</b> ${esc(req)}</div>`:''}
     ${x.comment?`<div class="card-note">${esc(x.comment)}</div>`:''}
     ${PORTAL_DEMAND&&x.side==='Bid'?`<div style="margin-top:8px;display:flex;justify-content:flex-end"><button class="btn btn-sm" data-portal="post-rfq" data-id="${esc(x.id)}" title="Post this demand to the portal as an anonymized RFQ for suppliers &amp; brokers">◆ Post RFQ</button></div>`:''}</div>`;
@@ -759,23 +768,26 @@ function renderBook(){
     items.map(v=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(v)}</option>`).join('') + `</select>`;
   const match = x =>
     (!q || [x.company,x.contact,x.sku,x.sku_code||skuCode(x),x.region,x.comment].some(v=>(v||'').toLowerCase().includes(q)))
-    && (!FILT.bookStatus || (FILT.bookStatus==='__hot' ? !!x.hot : FILT.bookStatus==='__deal' ? !!activeDealOf(x) : FILT.bookStatus==='__public' ? pubLive(x) : FILT.bookStatus==='__ticked' ? pubTick(x) : x.status===FILT.bookStatus))
+    && (!FILT.bookStatus || (FILT.bookStatus==='__hot' ? !!x.hot : FILT.bookStatus==='__public' ? pubLive(x) : FILT.bookStatus==='__ticked' ? pubTick(x) : x.status===FILT.bookStatus))
+    && (!FILT.bookDeal   || (FILT.bookDeal==='hide') !== !!activeDealOf(x))
     && (!FILT.bookSide   || x.side===FILT.bookSide)
     && (!FILT.bookSku    || x.sku===FILT.bookSku)
     && (!FILT.bookRegion || x.region===FILT.bookRegion);
   const act = pool.filter(match);
+  const nDeal = pool.filter(x=>activeDealOf(x)).length;
   // Hot first; Indicative: fewest open items first (closest to the book); otherwise newest confirmation first.
   const nOpen = x => (x.gaps||[]).length;
   act.sort((a,b)=>(a.hot?0:1)-(b.hot?0:1) || (BOOK_VIEW==='indicative' ? nOpen(a)-nOpen(b) : 0)
     || String(b.confirmed_at||b.quoted||'').localeCompare(String(a.confirmed_at||a.quoted||'')));
   const bids = act.filter(x=>x.side==='Bid'), offers = act.filter(x=>x.side==='Offer');
   const vol = a=>f0(a.reduce((s,x)=>s+num(x.quantity),0));
-  const anyFilter = FILT.book||FILT.bookStatus||FILT.bookSide||FILT.bookSku||FILT.bookRegion;
+  const anyFilter = FILT.book||FILT.bookStatus||FILT.bookDeal||FILT.bookSide||FILT.bookSku||FILT.bookRegion;
   const none = BOOK_VIEW==='book' ? 'Nothing qualified yet' : 'None';
   document.getElementById('pane-book').innerHTML = viewTabs + `<div class="sub" style="margin:-6px 0 12px">${lead}</div>
     <div class="filter">
       <input id="fBook" placeholder="Search company, SKU, region…" value="${esc(FILT.book)}">
-      ${sel('fbStatus',FILT.bookStatus,statuses,'All Status').replace('</select>',`<option value="__deal" ${FILT.bookStatus==='__deal'?'selected':''}>Active Deal</option><option value="__hot" ${FILT.bookStatus==='__hot'?'selected':''}>Hot only</option><option value="__public" ${FILT.bookStatus==='__public'?'selected':''}>Public (shown)</option><option value="__ticked" ${FILT.bookStatus==='__ticked'?'selected':''}>Public ticked</option></select>`)}
+      ${sel('fbStatus',FILT.bookStatus,statuses,'All Status').replace('</select>',`<option value="__hot" ${FILT.bookStatus==='__hot'?'selected':''}>Hot only</option><option value="__public" ${FILT.bookStatus==='__public'?'selected':''}>Public (shown)</option><option value="__ticked" ${FILT.bookStatus==='__ticked'?'selected':''}>Public ticked</option></select>`)}
+      <select id="fbDeal" title="Orders linked to a deal from Qualification to Negotiation"><option value="">Active deals: show (${nDeal})</option><option value="hide" ${FILT.bookDeal==='hide'?'selected':''}>Active deals: don't show</option><option value="only" ${FILT.bookDeal==='only'?'selected':''}>Active deals: only</option></select>
       <select id="fbSide"><option value="">Demand &amp; Supply</option><option value="Bid" ${FILT.bookSide==='Bid'?'selected':''}>Demand</option><option value="Offer" ${FILT.bookSide==='Offer'?'selected':''}>Supply</option></select>
       ${sel('fbSku',FILT.bookSku,skus,'All SKUs')}
       ${sel('fbRegion',FILT.bookRegion,regions,'All Regions')}
@@ -791,11 +803,12 @@ function renderBook(){
     </div>`;
   document.getElementById('fBook').oninput = e=>{ const p=e.target.selectionStart; FILT.book=e.target.value; renderBook(); refocus('fBook',p); };
   document.getElementById('fbStatus').onchange = e=>{ FILT.bookStatus=e.target.value; renderBook(); };
+  document.getElementById('fbDeal').onchange   = e=>{ FILT.bookDeal=e.target.value; renderBook(); };
   document.getElementById('fbSide').onchange   = e=>{ FILT.bookSide=e.target.value; renderBook(); };
   document.getElementById('fbSku').onchange    = e=>{ FILT.bookSku=e.target.value; renderBook(); };
   document.getElementById('fbRegion').onchange = e=>{ FILT.bookRegion=e.target.value; renderBook(); };
   const clr = document.getElementById('fbClear');
-  if(clr) clr.onclick = ()=>{ FILT.book=FILT.bookStatus=FILT.bookSide=FILT.bookSku=FILT.bookRegion=''; renderBook(); };
+  if(clr) clr.onclick = ()=>{ FILT.book=FILT.bookStatus=FILT.bookDeal=FILT.bookSide=FILT.bookSku=FILT.bookRegion=''; renderBook(); };
   bindViews();
 }
 
@@ -1123,7 +1136,6 @@ function renderTasks(){
   const soon=open.filter(x=>tDue(x)&&tDue(x)>t&&tDue(x)<=wk).sort(byDue);
   const later=open.filter(x=>tDue(x)&&tDue(x)>wk).sort(byDue);
   const undated=open.filter(x=>!tDue(x)).sort(byPri);
-  const done=all.filter(x=>x.status==='done').sort((a,b)=>(b.done_at||'').localeCompare(a.done_at||'')).slice(0,15);
   const fups=(DATA.activity||[]).filter(a=>(a.next_action||'').trim()&&a.due_date&&a.due_date<=t)
     .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||''));
   const openDeals=(DATA.deals||[]).filter(d=>OPEN_STAGES.includes(d.stage));
@@ -1151,8 +1163,7 @@ function renderTasks(){
     ${group('📅 Next 7 days','g-soon',soon)}
     ${group('🗓 Later','g-later',later)}
     ${group('📥 No date','g-none',undated)}`}
-    ${fups.length?`<div class="tgroup g-fup"><div class="tgh">↪ Follow-ups from activity <span class="tgn">${fups.length}</span></div>${fups.map(a=>`<div class="trow"><span class="tck ro">•</span><div class="tmain"><div class="ttitle">${esc(a.next_action)}</div><div class="tmeta"><span class="tdue ${a.due_date<t?'od':a.due_date===t?'now':''}">${esc(a.due_date)}</span>${a.contact?`<span class="chip">${esc(a.contact)}</span>`:''}${a.company?`<span class="chip">${esc(a.company)}</span>`:''}</div></div></div>`).join('')}</div>`:''}
-    ${done.length?`<div class="tgroup g-done"><div class="tgh">✓ Recently done <span class="tgn">${done.length}</span></div>${done.map(taskRow).join('')}</div>`:''}`;
+    ${fups.length?`<div class="tgroup g-fup"><div class="tgh">↪ Follow-ups from activity <span class="tgn">${fups.length}</span></div>${fups.map(a=>`<div class="trow"><span class="tck ro">•</span><div class="tmain"><div class="ttitle">${esc(a.next_action)}</div><div class="tmeta"><span class="tdue ${a.due_date<t?'od':a.due_date===t?'now':''}">${esc(a.due_date)}</span>${a.contact?`<span class="chip">${esc(a.contact)}</span>`:''}${a.company?`<span class="chip">${esc(a.company)}</span>`:''}</div></div></div>`).join('')}</div>`:''}`;
   const add=()=>{ const ti=document.getElementById('tAddTitle'); const title=(ti.value||'').trim(); if(!title){ti.focus();return;}
     const row={ id:uid('T'), title, due:document.getElementById('tAddDue').value||'', priority:document.getElementById('tAddPri').value||'normal',
       link:document.getElementById('tAddLink').value||'', status:'open', notes:'', created:today(),
@@ -2795,7 +2806,7 @@ function mktHero(metrics){
   const spotIds=['h100_neocloud_spot','h200_spot','b200_spot'];
   const vals=spotIds.filter(i=>metrics[i]&&metrics[i].value!=null&&!metrics[i].stale).map(i=>metrics[i].value);
   const idx=vals.length?(vals.reduce((a,b)=>a+b,0)/vals.length):null;
-  const cards=[`<div class="mkt-hcard idx"><div class="mkt-hlabel">SCD Frontier Index</div>
+  const cards=[`<div class="mkt-hcard idx"><div class="mkt-hlabel">Frontier Index</div>
     <div class="mkt-hval">${idx!=null?'$'+idx.toFixed(2):'—'}</div><div class="mkt-hunit">avg H100·H200·B200 · $/GPU-hr</div></div>`];
   [['h100_neocloud_spot','H100 neo-cloud'],['b200_spot','B200 spot'],['b300_od_median','B300 on-demand']].forEach(([id,lbl])=>{
     const m=metrics[id]; if(!m) return;
@@ -2865,7 +2876,7 @@ function renderLinkedin(){
 }
 
 /* ---------- Outreach numbers (campaign follower) ----------
-   Target (Jan, 30 Nov 2026): 30 new people reached a day + 30 follow-ups a day, 3–5
+   Target (30 Nov 2026): 30 new people reached a day + 30 follow-ups a day, 3–5
    follow-ups each. Data: /api/outreach-metrics, rebuilt hourly by scripts/outreach_metrics.py
    from HeyReach (LinkedIn), jan@ Gmail (email) and the desk / radar (research). */
 var OUT=null, OUT_ERR='', OUT_AT=0;
@@ -2995,7 +3006,7 @@ function liPaint(){
   const gen=s.generatedAt?new Date(s.generatedAt).toLocaleString():'—';
   b.innerHTML=`
     <div class="li-head">
-      <div class="li-title">LinkedIn network (from Jan's LinkedIn exports)</div>
+      <div class="li-title">LinkedIn network (from your LinkedIn exports)</div>
       <div class="li-actions">
         <a class="btn btn-sm" href="/linkedin/overview" target="_blank" rel="noopener">Full overview ↗</a>
         <a class="btn btn-sm" href="/linkedin/followups" target="_blank" rel="noopener">Follow-ups ↗</a>
@@ -3560,7 +3571,7 @@ function ecoCsv(){
 }
 
 /* ---------- Economics: share a scenario with partners ----------
-   The desk is tailnet-only, so partners get a standalone file: an SCD-branded
+   The desk is private, so partners get a standalone file: an branded
    scenario sheet (HTML, prints cleanly to PDF) with the inputs embedded as JSON,
    so a returned file can be loaded back via "Import scenario". */
 const ECO_SHARE_KEYS = Object.keys(ECO_DEFAULT).concat(['deal_id']);
@@ -3578,7 +3589,7 @@ function ecoShareModal(){
       ${chk('sched','Include payment &amp; payout schedule', st.sched!==false)}
       ${chk('cust','Show customer price and contract value', st.cust!==false)}
     </div>
-    <div class="eco-sub" style="margin-top:10px">Creates a standalone SCD-branded sheet — no link into the desk. Linked deal and internal notes are never included.</div>`,
+    <div class="eco-sub" style="margin-top:10px">Creates a standalone branded sheet — no link into the desk. Linked deal and internal notes are never included.</div>`,
     [{label:'Cancel'},
      {label:'Copy summary', run:ov=>{ const o=ecoShareOpts(ov);
         const txt = ecoShareText(o);
@@ -4106,7 +4117,7 @@ function crmCompaniesIdx(){
 function lookupOptions(src){
   const seen=new Set(), out=[];
   if(src==='broker'){
-    // Everyone we co-broker with (Jan, 2026-12-01): broker cards, co-brokerage folders in 04-Broker
+    // Everyone we co-broker with (2026-12-01): broker cards, co-brokerage folders in 04-Broker
     // and broker capacity views (SCD-BR-xx). Same firm spelled two ways (Acme / ACME, Acme / AcmeOps) counts once.
     out.push({value:'Direct (no co-broker)', label:''});
     if(!CAPM.d && !CAPM._coLoading){ CAPM._coLoading=true; fetch('api/capacity/master',{cache:'no-store'}).then(r=>r.json()).then(d=>{ if(!CAPM.d) CAPM.d=d; }).catch(()=>{}); }
@@ -4147,13 +4158,16 @@ const FORMS = {
       ['cm_handle','Handle Compute Matching assigned (e.g. GPU-7F3A2)','text'],
       ['cm_status','Listing','select',['','Posted','Pulled']]]],
     ['company','Company','lookup',{src:'company'}],['contact','Contact','lookup',{src:'contact'}],['sku','SKU','datalist',SKUS],
+    ['via_role','Comes through — co-broker (an end customer behind them) or broker (asking itself)','select',['','co-broker','broker']],
+    ['via_name','Co-broker / broker name','text'],['request_type','Request type','select',['','Hardware']],
     ['nodes','Nr. of Nodes (8 cards/node)','text'],['quantity','Nr. of Cards (GPUs)','text'],
     ['start_date','Desired start date','text'],
     ['contract_length','Desired contract length','select',[''].concat(PRICE_TERMS)],
     ['location_pref','Location preference','text'],
     ['hard_req_flag','Hard requirement — start date, contract length & location above are must-have','checkbox',{wide:true}],
     ['hard_req','Hard requirements (demand)','textarea'],['additional_info','Additional info (supply)','textarea'],
-    ['pricing_options','Pricing','pricing'],['currency','Currency','select',['USD','EUR']],
+    ['pricing_options','Pricing','pricing'],
+    ['pricing_text','Pricing options as text (paste them as you got them)','textarea'],['currency','Currency','select',['USD','EUR']],
     ['interconnect','Interconnect','text'],
     ['form_factor','Form factor','text'],['payment_terms','Payment terms','text'],
     ['end_user','End user (demand): own use, or placed for which kind of end customer','text'],
@@ -4455,7 +4469,7 @@ function saveForm(){
     const n=(rec.nodes||'').match(/\d[\d,]*/);
     if(n) rec.quantity=String(parseInt(n[0].replace(/,/g,''),10)*8);
   }
-  // Collect the pricing options (order intake). Keep only rows with a price;
+  // Collect the pricing options (order intake). Keep every row with something in it;
   // primary option (first) mirrors into the legacy price/term_months/down_payment
   // so order cards, the match engine and the deal math keep working.
   if(collection==='orders'){
@@ -4463,16 +4477,20 @@ function saveForm(){
       price:r.querySelector('.pr-price').value.trim(),
       term:r.querySelector('.pr-term').value,
       down:r.querySelector('.pr-down').value.trim(),
-    })).filter(p=>p.price);
+    })).filter(p=>p.price||p.term||p.down);
     // Supply (Offer) must quote at least one full option: price + term + down payment.
     if(rec.side==='Offer'){
       const ok=rows.some(p=>p.price&&p.term&&p.down);
-      if(!ok){ toast('Supply needs a pricing option with price, term and down payment','err'); return; }
+      if(!ok && !rec.pricing_text){ toast('Supply needs a pricing option with price, term and down payment, or the pricing as text','err'); return; }
     }
     rec.pricing_options=JSON.stringify(rows);
     const p0=rows[0];
-    if(p0){ rec.price=p0.price; rec.term_months=String(TERM_MONTHS[p0.term]!=null?TERM_MONTHS[p0.term]:''); rec.down_payment=p0.down; }
-    else { rec.price=''; rec.term_months=''; rec.down_payment=''; }
+    // A term the dropdown cannot show ("12-24", "pay-per-use") is kept, never blanked by a save.
+    const was=id ? DATA.orders.find(r=>r.id===id) : null;
+    const oddTerm=!!(was && was.term_months && !Object.values(TERM_MONTHS).some(v=>String(v)===String(was.term_months)));
+    if(p0 && TERM_MONTHS[p0.term]!=null) rec.term_months=String(TERM_MONTHS[p0.term]);
+    else if(!oddTerm) rec.term_months='';
+    rec.price=p0?p0.price:''; rec.down_payment=p0?p0.down:'';
     // The preference fields feed the structured matching keys when those are
     // blank, so region / term / availability (SKU code + match engine) stay populated.
     if(!rec.region && rec.location_pref) rec.region=rec.location_pref;
@@ -4863,7 +4881,7 @@ function renderOnboarding(){
     ${job.status==='ok'?`<div style="display:flex;flex-wrap:wrap;gap:6px">${onbLinks(job.output)||'<span class="sub">nothing new (it already existed)</span>'}</div>`:''}
     ${job.status==='failed'?`<div class="onb-log">${esc(job.output||'')}</div>`:''}
   </div>`:''}
-  <div class="sub" style="margin-top:18px"><a href="https://www.example.com/counter" target="_blank" rel="noopener">How it all fits together ↗</a></div>`;
+  <div class="sub" style="margin-top:18px"><a href="https://www.swisscomputedesk.ch/bos" target="_blank" rel="noopener">How it all fits together ↗</a></div>`;
   pane.querySelectorAll('[data-onbtype]').forEach(b=>b.onclick=()=>{ ONB.type=b.dataset.onbtype; renderOnboarding(); const i=document.getElementById('onbName'); if(i) i.focus(); });
   const go=()=>{ const n=(document.getElementById('onbName').value||'').trim(); if(!n){ toast('Name is required','err'); return; }
     const body={action:'add-'+ONB.type, name:n}; if(ONB.type==='supplier') body.region=document.getElementById('onbRegion').value;
@@ -4884,7 +4902,7 @@ const PANE_RENDER = {
   deskaas:()=>renderDeskAAS(), brokers:()=>renderBrokers(), finance:()=>renderFinance(), board:()=>renderBoard(), onboarding:()=>renderOnboarding(),
   audience:()=>renderAudience(), site:()=>renderSite(), newsletter:()=>renderNewsletter(), linkedin:()=>renderLinkedin(),
   market:()=>renderMarket(), archive:()=>renderArchive(), economics:()=>{ renderEconomics(); if(BROKER) brokerEconomics(); },
-  counter:()=>renderCounter(), pricing:()=>renderPricing(),
+  counter:()=>renderCounter(), pricing:()=>renderPricing(), felix:()=>renderFelix(),
 };
 const STALE = new Set();
 let staleIdle = null;
@@ -4908,7 +4926,7 @@ function renderAll(){
 // Each pane gets its own URL (/deals, /market, …) so a refresh reopens the
 // page you were on instead of dumping you back on the order book. 'book' is
 // the home pane and lives at '/'.
-var PANES=['counter','pricing','tasks','book','deals','crmoverview','supplier','customer','deskaas','brokers','finance','linkedin','crm','board','onboarding','audience','site','economics','archive','offers','newsletter','market'];
+var PANES=['counter','pricing','tasks','felix','book','deals','crmoverview','supplier','customer','deskaas','brokers','finance','linkedin','crm','board','onboarding','audience','site','economics','archive','offers','newsletter','market'];
 var PANE_ALIAS={contacts:'crm',supply:'crm',demand:'crm'};  // old URLs → CRM sub-views
 // Retired panes (30 Nov 2026) → the combined outreach view. The server also 302s these URLs.
 var PANE_REDIRECT={matches:'linkedin',outreach:'linkedin',floor:'counter',exchange:'counter'};  // the shared desk is the Counter; /exchange and /floor are old URLs
@@ -4933,6 +4951,7 @@ function switchTab(pane, push){
   if(Array.isArray(DATA.contacts)){      // data loaded (switchTab also runs before boot finishes)
     if(pane==='market') renderMarket();   // refresh the live feed each time the tab opens
     if(pane==='counter') loadCounter();
+    if(pane==='felix') loadFelix(true);
     if(pane==='pricing') loadPricing();
     if(pane==='audience') loadAudience(); // pull the latest portal view-analytics
     if(pane==='site') loadSite();         // pull the latest website visits
@@ -4946,7 +4965,8 @@ function switchTab(pane, push){
 window.addEventListener('popstate',function(){ switchTab(paneFromPath(), false); });
 document.addEventListener('click',e=>{
   if(e.target.closest('#tabArchivedToggle')){ document.getElementById('tabs').classList.toggle('show-archived'); return; }
-  const tab=e.target.closest('.tab'); if(tab && tab.dataset.pane){ if(document.getElementById('tabs').classList.contains('tabs-editing')) return; switchTab(tab.dataset.pane); return; }
+  const tab=e.target.closest('.tab'); if(tab && tab.dataset.pane){ if(document.getElementById('tabs').classList.contains('tabs-editing')) return; if(tab.dataset.pane==='time'){ location.href='/time/'; return; }   // time-use dashboard is its own page
+    switchTab(tab.dataset.pane); return; }
   const nw=e.target.closest('[data-new]'); if(nw){
     if(nw.dataset.new==='orders') openIntake('orders');
     else { let pf; if(nw.dataset.cat) pf={category:nw.dataset.cat}; else if(nw.dataset.deskaas) pf={deskaas:'yes'};
@@ -4997,6 +5017,9 @@ function applyTabOrder(){
   const bar=document.getElementById('tabs'), tog=document.getElementById('tabArchivedToggle');
   // archived tabs stay behind the "Archived ▾" toggle even if an older saved order lists them up front
   order.forEach(p=>{ const t=bar.querySelector('.tab[data-pane="'+p+'"]'); if(t && !t.classList.contains('tab-archived')) bar.insertBefore(t,tog); });
+  // an order saved before the Time tab existed: keep Time right after Economics
+  const tm=bar.querySelector('.tab[data-pane="time"]'), ec=bar.querySelector('.tab[data-pane="economics"]');
+  if(tm && ec && !order.includes('time')) ec.after(tm);
 }
 function saveTabOrder(){
   const order=[...document.querySelectorAll('#tabs .tab[data-pane]')].map(t=>t.dataset.pane);
@@ -5019,7 +5042,7 @@ function saveTabLabel(el){
   lsSet(TAB_LABEL_KEY,m);
 }
 // Kanban stage-column label overrides, keyed by "<board>::<canonical stage>".
-// Shipped display names (Jan, 2026-12-01): the deal board reads Introduction / Out for signature;
+// Shipped display names (2026-12-01): the deal board reads Introduction / Out for signature;
 // the stored stage values (and every script keyed on them) stay Terms Alignment / Negotiation.
 const STAGE_LABEL_DEFAULTS = {'deals::Terms Alignment':'Introduction','deals::Negotiation':'Out for signature'};
 function stageDefault(board,stage){ return STAGE_LABEL_DEFAULTS[board+'::'+stage]||stage; }

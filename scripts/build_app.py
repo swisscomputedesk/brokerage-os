@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble app/index.html from app/parts (head.html, matching.js, app.js, brokeros.js) and the
+"""Assemble app/index.html from app/parts (head.html, matching.js, app.js, felix.js, brokeros.js) and the
 vendored Chart.js. One file, no external requests.   python3 scripts/build_app.py"""
 import hashlib
 from pathlib import Path
@@ -24,7 +24,7 @@ self.addEventListener('fetch', e => {
 def main():
     head = (PARTS / "head.html").read_text()
     chart = (ROOT / "app" / "chart.min.js").read_text()
-    app = (PARTS / "app.js").read_text() + "\n" + (PARTS / "brokeros.js").read_text()
+    app = (PARTS / "app.js").read_text() + "\n" + (PARTS / "felix.js").read_text() + "\n" + (PARTS / "brokeros.js").read_text()
     html = "\n".join([head, f"<script>{chart}</script>", '<script>window.CONFIG={"gateway":"","token":"","pollMs":0};</script>',
                       f"<script>{(PARTS / 'matching.js').read_text()}</script>", f"<script>{app}</script>", "</body></html>"])
     OUT.write_text(html)

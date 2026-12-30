@@ -35,6 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import felix_page as FX  # noqa: E402
 import floor as X  # noqa: E402
 
 REPO = HERE.parent
@@ -43,7 +44,7 @@ DATA = Path(os.environ.get("BOS_DATA", Path.home() / "brokerage-os-data"))
 MAX_BODY = 32 * 1024 * 1024
 KEEP_BACKUPS = 50
 APP_ROUTES = {"tasks", "supplier", "customer", "crm", "book", "deals", "contacts", "crmoverview", "brokers",
-              "market", "archive", "economics", "counter", "exchange", "floor", "pricing", "supply", "demand"}
+              "market", "archive", "economics", "counter", "exchange", "floor", "pricing", "supply", "demand", "felix"}
 FLOOR_READ = {"/api/floor", "/api/counter", "/api/exchange"}
 FLOOR_WRITE = {"/api/floor/order", "/api/counter/order", "/api/exchange/order"}
 FEED = {"/api/pricing", "/assets/market_metrics.json", "/assets/market_history.jsonl"}
@@ -170,6 +171,8 @@ def make_handler(desk: Desk, info: dict, remote: RemoteFloor | None):
             if p in ("/assets/market_metrics.json", "/assets/market_history.jsonl"):
                 m, h = X.market_files()
                 return self._send(200, m if p.endswith(".json") else h)
+            if p == "/api/felix":
+                return self._json(200, FX.inbox())
             if p.startswith("/api/"):
                 return self._json(404, {"ok": False, "error": "not here"})
             if p in ("/", "/index.html") or p.strip("/") in APP_ROUTES:
@@ -195,6 +198,8 @@ def make_handler(desk: Desk, info: dict, remote: RemoteFloor | None):
             if p == "/api/state":
                 code, out = desk.save(body)
                 return self._json(code, out)
+            if p in FX.POST:
+                return self._json(*FX.POST[p](body))
             if p in FLOOR_WRITE:
                 if remote:
                     code, b = remote.call("/api/floor/order", body)
@@ -250,7 +255,7 @@ def main():
         sys.exit("--counter needs --key (a company admin issues one on the Counter account page)")
     remote = RemoteFloor(a.counter, a.key) if a.counter else None
     info = {"tenant": a.tenant, "company": a.company, "email": "local", "role": "admin", "kind": "broker",
-            "host_label": os.environ.get("HOST_LABEL", "Host"), "storage": "server"}
+            "host_label": os.environ.get("HOST_LABEL", "Host"), "storage": "server", "felix": FX.on()}
     if remote:
         info["counter_url"] = remote.url
         code, b = remote.call("/api/floor")

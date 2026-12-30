@@ -36,6 +36,7 @@ your company on the Counter. Issuing a new one replaces the old one. The desk pr
    sign-in yourself, read-only where you can.
 3. Build the `desk` CLI from `docs/DESK_API.md` so agents can read and write your desk.
 4. Install the agents from `agents/` one at a time. Dry run first, then schedule.
+5. For the scheduled jobs (Felix, the order gate, intake, matching, tasks) follow `docs/AUTOMATIONS.md`.
 
 All of this runs on your machine against your desk. None of it touches the Counter. Syncing an
 order stays a decision you make in the desk.
